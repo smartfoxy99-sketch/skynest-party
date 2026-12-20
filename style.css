@@ -158,3 +158,56 @@ input[type=range]{width:140px;accent-color:var(--accent)}
   .tabs button{padding:8px 14px;font-size:13px}
   #skinPanel{left:12px;right:12px;width:auto;top:auto;height:46vh;bottom:96px}
 }
+
+/* ---------- Spielregeln ---------- */
+.card.wide{width:min(620px,94vw);max-height:92vh;overflow-y:auto}
+.rules{display:grid;gap:2px}
+.rule{display:grid;grid-template-columns:minmax(130px,190px) 1fr;gap:12px;align-items:center;padding:9px 2px;border-bottom:1px solid rgba(255,255,255,.07)}
+.rule > div:first-child b{display:block;font-size:15px}
+.rule > div:first-child small{display:block;color:var(--dim);font-size:12px;line-height:1.3}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.card .seg button{min-height:40px;padding:8px 12px;font-size:14px;border-radius:12px}
+.card .seg button[aria-pressed=true]{background:#fff;color:#1b1240;border-color:#fff}
+.seg .empty{font-size:13px;color:var(--dim);padding:9px 12px;border:1px dashed var(--line);border-radius:12px}
+.rules-btns{display:grid;grid-template-columns:1fr 1.6fr;gap:10px;margin-top:8px}
+@media (max-width:560px){ .rule{grid-template-columns:1fr} }
+
+/* ---------- Spielbrett ---------- */
+#boardHud{position:fixed;inset:0;z-index:5;pointer-events:none;animation:hudIn .9s ease-out both}
+#boardHud button{pointer-events:auto}
+#boardHud.intro .top,#boardHud.intro #boardTags{opacity:0;pointer-events:none}
+#boardHud .top{transition:opacity .6s}
+#boardHud:not(.intro) .skip{display:none}
+.round-pill{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:8px 14px;backdrop-filter:blur(10px)}
+.round-pill b{font-family:Unbounded,sans-serif;font-size:16px}
+#hudRules{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+#hudRules li{font-size:12px;color:var(--dim);background:rgba(255,255,255,.07);border-radius:99px;padding:3px 9px}
+.plist{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.plist li{display:flex;align-items:center;gap:8px;font-size:14px;padding:4px 6px}
+.plist li i{width:12px;height:12px;border-radius:50%;flex:none;box-shadow:0 0 10px currentColor}
+.plist li small{margin-left:auto;font-size:12px;font-weight:600}
+#boardTags{position:absolute;inset:0;pointer-events:none;transition:opacity .6s}
+#caption{position:absolute;left:50%;bottom:9vh;transform:translateX(-50%);width:min(820px,92vw);text-align:center;display:grid;gap:8px;animation:capIn .6s ease-out both}
+#caption b{font-family:Unbounded,sans-serif;font-weight:900;font-size:clamp(28px,4.6vw,58px);line-height:1;
+  background:linear-gradient(180deg,#fff 10%,#ffe066 60%,#ff8a3d);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 4px 18px rgba(0,0,0,.55))}
+#caption b:empty{display:none}
+#caption span{font-size:clamp(15px,1.7vw,20px);font-weight:500;background:rgba(8,12,34,.6);border-radius:14px;padding:10px 16px;backdrop-filter:blur(8px);justify-self:center}
+@keyframes capIn{from{opacity:0;transform:translate(-50%,16px)}}
+#boardMsg{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);width:min(560px,92vw);text-align:center;pointer-events:auto;
+  background:var(--glass);border:1px solid var(--line);border-radius:22px;padding:16px 20px;backdrop-filter:blur(12px);animation:capIn .6s ease-out both}
+#boardMsg h3{margin:2px 0 6px;font-family:Unbounded,sans-serif;font-size:clamp(18px,2.2vw,24px)}
+#boardMsg .kicker{margin:0;color:#7cff9b;font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.08em}
+.msg-btns{display:flex;gap:8px;justify-content:center;margin-top:12px}
+.msg-btns button{border:1px solid var(--line);background:rgba(255,255,255,.08);border-radius:12px;padding:10px 16px;min-height:44px;font-weight:600}
+.msg-btns button:hover{background:rgba(255,255,255,.18)}
+.skip{position:absolute;right:22px;bottom:22px;border:1px solid var(--line);background:rgba(8,12,34,.55);backdrop-filter:blur(8px);border-radius:99px;padding:12px 20px;min-height:44px;font-weight:700}
+.skip:hover{background:rgba(40,52,110,.7)}
+#fade{position:fixed;inset:0;z-index:30;background:#05060f;display:grid;place-items:center;transition:opacity .7s;opacity:0;pointer-events:none}
+#fade.on{opacity:1;pointer-events:auto}
+#fade p{font-family:Unbounded,sans-serif;color:var(--dim);opacity:0;transition:opacity .3s}
+#fade.busy p{opacity:1}
+@media (max-width:700px){
+  #boardHud .party{display:none}
+  #hudRules{display:none}
+}

@@ -1,4 +1,4 @@
-# Skynest Party – Lobby (Prototyp)
+# Skynest Party (Prototyp)
 
 Futuristische 3D-Lobby für das Partyspiel. Reines HTML/JavaScript mit three.js (r187, liegt in `vendor/`).
 
@@ -17,7 +17,11 @@ Die Seite muss über einen kleinen Webserver laufen (ES-Module gehen nicht per D
 - `js/characters.js` – Figuren auf den Plattformen (Bohnen-Bot als Platzhalter, bis der Skin geladen ist)
 - `js/skins.js` – Skin-Liste und GLB-Laden mit Animationen (Stehen, Winken, Jubeln, Tanzen …)
 - `js/music.js` – Lobby-Soundtrack, wird live per Web Audio erzeugt (keine Audiodatei)
-- `js/net.js` – Multiplayer per Party-Code
+- `js/net.js` – Multiplayer per Party-Code (inkl. Spielstart mit Regeln und „Zurück zur Lobby“)
+- `js/rules.js` – Spielregeln vor dem Start (Runden, Würfel, Schwierigkeit, Modus, Startmünzen …)
+- `js/board.js` – das Spielbrett: Glaskuppel in der Stadt, Insel mit 4 Gebieten, Flüsse, Brücken, Drehscheibe, Felder, Startplätze
+- `js/game.js` – Intro-Kamerafahrt mit Sprecher, Spieler erscheinen an den Startplätzen, Kamera zum Umsehen
+- `audio/intro/` – Sprecher-Zeilen fürs Intro (ElevenLabs, Stimme „Charlie“, Modell multilingual v2)
 - `skins/` – die 16 Neustadt-Figuren als GLB, `skins/thumbs/` die Vorschaubilder für den Skins-Tab
 
 ## Multiplayer
@@ -37,3 +41,12 @@ Startet beim Betreten der Lobby. In den Einstellungen ein-/ausschaltbar, mit Lau
 ## Steuerung
 Beliebige Taste/Klick: vom Titel in die Lobby · Esc: Menü · Enter/Leertaste: Spiel starten
 „+ Bot / − Bot“ unten links füllt die Party mit Bots auf (nur der Host).
+
+## Spielstart
+1. Host drückt „Spiel starten“ → Fenster „Neues Spiel“ mit Runden, Würfel, Schwierigkeit, Spielmodus, Startmünzen, Ereignisfeldern, Bonussternen, Startvorteil (noch leer) und Intro an/aus.
+2. „Los geht's!“ → Countdown bei allen in der Party → Kamerafahrt durch die Stadt in die Glaskuppel, Rundflug über die vier Gebiete mit Sprecher.
+3. Gebiete: Goldgräber-Canyon (Western), Lullaby Valley, Gruselwald (Spukhaus), Feuerberg (Vulkan). In der Mitte die Drehscheibe.
+4. Spieler 1–4 starten je in einem Gebiet, Spieler 5–8 auf dem zweiten Platz daneben (also 2 pro Gebiet).
+5. Danach geht es vorerst nicht weiter: Kamera mit Maus/Finger drehen, Mausrad zoomt, „Ganzes Brett“ / „Meine Figur“. Esc überspringt das Intro bzw. öffnet das Spielmenü.
+
+Die blauen Felder sind noch neutrale Platzhalter; Ereignisfelder, Würfeln und Minispiele folgen.

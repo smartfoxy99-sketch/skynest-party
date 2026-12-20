@@ -140,10 +140,15 @@ export class Party {
     if(this.isHost){ const me=this.members.find(m=>m.id===this.myId); if(me){ me.skin=this.mySkin; this._broadcast(); } }
     else this.hostConn?.send({t:'skin', skin:this.mySkin});
   }
-  startGame(){
+  startGame(rules){
     if(!this.isHost) return;
-    this.conns.forEach(c=>{ try{ c.send({t:'start'}); }catch(e){} });
-    this.ev.onStart?.();
+    this.conns.forEach(c=>{ try{ c.send({t:'start', rules}); }catch(e){} });
+    this.ev.onStart?.(rules);
+  }
+  backToLobby(){
+    if(!this.isHost) return;
+    this.conns.forEach(c=>{ try{ c.send({t:'lobby'}); }catch(e){} });
+    this.ev.onLobby?.();
   }
 
   _broadcast(){
@@ -183,7 +188,8 @@ export class Party {
       if(msg.t==='state' && Array.isArray(msg.members)){
         this.members = msg.members.slice(0,MAX_PLAYERS).map(m=>({ id:String(m.id), name:cleanName(m.name), skin:cleanSkin(m.skin), slot:Math.max(0,Math.min(7,m.slot|0)), bot:!!m.bot, host:!!m.host }));
         this._emitState();
-      } else if(msg.t==='start'){ this.ev.onStart?.(); }
+      } else if(msg.t==='start'){ this.ev.onStart?.(msg.rules); }
+      else if(msg.t==='lobby'){ this.ev.onLobby?.(); }
       else if(msg.t==='full'){ this.ev.onError?.('Die Party ist voll.'); }
     });
     conn.on('close', ()=>{ if(this.hostConn===conn){ this.ev.onError?.('Die Verbindung zur Party wurde beendet.'); this.ev.onHostLost?.(); } });

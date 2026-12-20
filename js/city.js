@@ -119,8 +119,11 @@ function billboardTexture(text, a, b){
 }
 
 // ---------- Stadt ----------
-export function buildCity(scene){
+// opts.minDist: freier Radius in der Mitte, opts.groundY: Höhe des Stadtbodens (Lobby: -220, wir stehen oben im HQ)
+export function buildCity(scene, opts={}){
+  const MIN = opts.minDist ?? 70;
   const group = new THREE.Group(); scene.add(group);
+  if(opts.groundY!=null) group.position.y = opts.groundY + 220;
   const sky = makeSky(); scene.add(sky);
 
   const mat = buildingMaterial();
@@ -138,11 +141,11 @@ export function buildCity(scene){
   const GROUND = -220;
   for(let i=0;i<520;i++){
     const ang = R(-Math.PI*0.95, Math.PI*0.95);
-    const dist = 70 + Math.pow(rand(),1.2)*620;
+    const dist = MIN + Math.pow(rand(),1.2)*620;
     const x = Math.sin(ang)*dist, z = -Math.cos(ang)*dist;
-    const near = 1-THREE.MathUtils.smoothstep(dist,70,260);  // 1 = nah
+    const near = 1-THREE.MathUtils.smoothstep(dist,MIN,MIN+190);  // 1 = nah
     let topY = near>0.35 ? R(-90,-14) : R(-60,20) + (1-near)*R(0,110);
-    if(rand()<0.06 && dist>160) topY += R(80,180);         // Mega-Türme
+    if(rand()<0.06 && dist>MIN+90) topY += R(80,180);         // Mega-Türme
     const height = topY-GROUND;
     const wdt = R(9,20)*(dist>300?1.5:1);
     const type = rand()<0.45?0 : rand()<0.5?1 : rand()<0.6?2 : 3;
