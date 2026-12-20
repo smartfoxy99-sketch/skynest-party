@@ -11,6 +11,8 @@ import { createCharacter } from './characters.js';
 import { Party, MAX_PLAYERS, COLORS, cleanCode } from './net.js';
 import { SKINS, SKIN_IDS, skinName, thumbUrl, loadSkin } from './skins.js';
 import { Music } from './music.js';
+import { Game } from './game.js';
+import { RULE_DEFS, defaultRules, cleanRules } from './rules.js';
 
 const $ = id => document.getElementById(id);
 const PLAYERS = COLORS.map(color=>({ color }));
@@ -59,7 +61,8 @@ const chars = PLAYERS.map((p,i)=>{
 
 // ---------- Postprocessing ----------
 const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
 // Schutz: ein einziges NaN/Inf-Pixel würde vom Bloom übers ganze Bild verschmiert -> schwarzer Bildschirm
 const sanitize = new ShaderPass({
   uniforms:{ tDiffuse:{value:null} },
@@ -87,6 +90,7 @@ function applySettings(){
   composer.setPixelRatio(pr);
   renderer.shadowMap.enabled = settings.quality !== 'low';
   H.sun.castShadow = settings.quality !== 'low';
+  if(game?.board) game.board.sun.castShadow = settings.quality !== 'low';
   H.mirror.visible = settings.reflect;
   bloom.enabled = settings.bloom;
   $('fps').classList.toggle('hidden', !settings.fps);
@@ -109,7 +113,7 @@ function resize(){
 addEventListener('resize', resize);
 
 // ---------- Spielzustand ----------
-let mode = 'title';        // title | lobby
+let mode = 'title';        // title | lobby | board
 let nPlayers = 0;          // Anzahl belegter Plätze
 let members = [];          // [{id,name,color,slot,bot,isMe,host}] – nach Slot sortiert
 let partyInfo = { code:null, isHost:true, online:false };
@@ -164,7 +168,8 @@ function renderParty(){
 
 const party = new Party({
   onState: (list, info)=>{ partyInfo = info; applyMembers(list); },
-  onStart: ()=>runCountdown(),
+  onStart: rules=>runCountdown(cleanRules(rules)),
+  onLobby: ()=>leaveBoard(),
   onStatus: msg=>{ $('netStatus').textContent = msg; },
   onError: msg=>toast(msg),
   onHostLost: ()=>{ createOwnParty(); },
@@ -262,6 +267,7 @@ function toTitle(){
 addEventListener('keydown', e=>{
   if(mode==='title'){ if(!$('loader').classList.contains('fade')) return; e.preventDefault(); enterLobby(); return; }
   if(e.target.closest?.('input,select,textarea')) return;
+  if(mode==='board'){ if(e.key==='Escape'){ if(openPanel) closePanels(); else if(game.mode==='intro') game.skip(); else showPanel('panelBoardMenu'); } return; }
   if(e.key==='Escape'){ if(openPanel) closePanels(); else showPanel('panelMenu'); }
   else if((e.key==='Enter'||e.key===' ') && !openPanel && document.activeElement===document.body){ e.preventDefault(); startGame(); }
 });
@@ -348,13 +354,40 @@ $('setVolume').addEventListener('input', e=>{ settings.volume=+e.target.value; s
 [['setReflect','reflect'],['setBloom','bloom'],['setParallax','parallax'],['setFps','fps']].forEach(([id,k])=>
   $(id).addEventListener('change', e=>{ settings[k]=e.target.checked; saveSettings(); applySettings(); }));
 
-// Spiel starten (Countdown – das Spielbrett folgt im nächsten Schritt)
+// ---------- Spiel starten: Regeln wählen → Countdown → Spielbrett ----------
+let rules = defaultRules();
+try { rules = cleanRules(JSON.parse(localStorage.getItem('skynest-rules')||'null')); } catch(e){}
 let counting = false;
 function startGame(){
   if(counting || mode!=='lobby' || !partyInfo.isHost) return;
-  party.startGame();
+  renderRules();
+  showPanel('panelRules');
 }
-function runCountdown(){
+function renderRules(){
+  const box = $('rulesList'); box.innerHTML = '';
+  RULE_DEFS.forEach(d=>{
+    const row = document.createElement('div'); row.className = 'rule';
+    const lab = document.createElement('div');
+    const b = document.createElement('b'); b.textContent = d.label; lab.append(b);
+    if(d.hint){ const sm = document.createElement('small'); sm.textContent = d.hint; lab.append(sm); }
+    const seg = document.createElement('div'); seg.className = 'seg'; seg.setAttribute('role','group'); seg.setAttribute('aria-label', d.label);
+    if(!d.options.length){ const e = document.createElement('span'); e.className = 'empty'; e.textContent = d.empty; seg.append(e); }
+    d.options.forEach(([v,text])=>{
+      const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = text;
+      btn.setAttribute('aria-pressed', rules[d.key]===v);
+      btn.addEventListener('click', ()=>{ rules[d.key] = v; seg.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed', x===btn)); });
+      seg.append(btn);
+    });
+    row.append(lab, seg); box.append(row);
+  });
+}
+$('rulesForm').addEventListener('submit', e=>{
+  e.preventDefault();
+  try{ localStorage.setItem('skynest-rules', JSON.stringify(rules)); }catch(err){}
+  closePanels();
+  party.startGame({ ...rules });
+});
+function runCountdown(r){
   if(counting || mode!=='lobby') return;
   counting = true;
   const btn = $('btnStart'); btn.classList.add('waiting'); btn.textContent = 'Startet …';
@@ -364,7 +397,7 @@ function runCountdown(){
   const tick = ()=>{
     if(n===0){
       cd.classList.add('hidden'); counting=false; renderParty();
-      toast('Hier geht es später aufs Spielbrett. Das bauen wir als Nächstes!');
+      enterBoard(r);
       return;
     }
     span.textContent = n; span.style.animation='none'; void span.offsetWidth; span.style.animation='';
@@ -375,6 +408,51 @@ function runCountdown(){
   tick();
 }
 $('btnStart').addEventListener('click', startGame);
+
+// ---------- Spielbrett ----------
+const game = new Game({ renderer, env:scene.environment, music, getVolume:()=>settings.volume/100 });
+window.__game = game;
+function fade(on, busy){ $('fade').classList.toggle('on', on); $('fade').classList.toggle('busy', !!busy); }
+function enterBoard(r){
+  if(mode!=='lobby') return;
+  closePanels(); setTab('lobby');
+  fade(true, !game.board);
+  setTimeout(()=>{
+    try{ game.prepare(); }
+    catch(err){ console.error(err); fade(false); toast('Das Spielbrett konnte nicht geladen werden.'); return; }
+    game.board.sun.castShadow = settings.quality !== 'low';
+    mode = 'board';
+    $('hud').classList.add('hidden');
+    tags.forEach(el=>el.style.opacity=0);
+    renderPass.scene = game.scene;
+    game.start(r, members);
+    // Shader einmal vorkompilieren, damit der erste Frame nicht hakt
+    try{ renderer.compile(game.scene, camera); }catch(err){}
+    setTimeout(()=>fade(false), 150);
+  }, 750);
+}
+function leaveBoard(){
+  if(mode!=='board') return;
+  closePanels();
+  fade(true);
+  setTimeout(()=>{
+    game.stop();
+    renderPass.scene = scene;
+    mode = 'lobby';
+    $('hud').classList.remove('hidden');
+    introT = 0;
+    applyMembers(members);
+    fade(false);
+  }, 750);
+}
+$('btnSkip').addEventListener('click', ()=>game.skip());
+$('btnReplay').addEventListener('click', ()=>game.replay());
+$('btnView').addEventListener('click', ()=>game.toggleView());
+$('btnBoardMenu').addEventListener('click', ()=>{
+  $('backHint').textContent = partyInfo.isHost ? 'Alle in der Party kehren mit dir in die Lobby zurück.' : 'Nur du gehst zurück. Die anderen bleiben auf dem Brett, bis der Host zurückkehrt.';
+  showPanel('panelBoardMenu');
+});
+$('btnBackLobby').addEventListener('click', ()=>{ if(partyInfo.isHost) party.backToLobby(); else leaveBoard(); });
 let toastTimer;
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.add('hidden'), 3800); }
 
@@ -384,6 +462,13 @@ let fpsAcc=0, fpsN=0;
 const v3 = new THREE.Vector3();
 function frame(){
   const now = performance.now(); const dt = Math.min((now-last)/1000, 0.05); last = now; t += dt;
+  if(mode==='board'){
+    game.update(t, dt, camera);
+    composer.render(dt);
+    if(settings.fps){ fpsAcc+=dt; fpsN++; if(fpsAcc>0.5){ $('fps').textContent = Math.round(fpsN/fpsAcc)+' FPS'; fpsAcc=0; fpsN=0; } }
+    requestAnimationFrame(frame);
+    return;
+  }
 
   if(mode==='title'){
     // Langsamer Schwenk über die Skyline

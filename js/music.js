@@ -43,7 +43,7 @@ const MEL = {
 function chordNotes([root, type]){ return [root, root + (type==='min'?3:4), root + 7]; }
 
 export class Music {
-  constructor(){ this.ctx=null; this.playing=false; this.volume=0.6; this.enabled=true; }
+  constructor(){ this.ctx=null; this.playing=false; this.volume=0.6; this.enabled=true; this.duckF=1; }
 
   _init(){
     if(this.ctx) return;
@@ -75,7 +75,7 @@ export class Music {
     this.playing = true;
     this.step = 0;
     this.next = this.ctx.currentTime + 0.1;
-    this._fade(this.volume, 1.5);
+    this._fade(this.volume*this.duckF, 1.5);
     this.timer = setInterval(()=>this._schedule(), 25);
   }
   stop(){
@@ -84,7 +84,9 @@ export class Music {
     this._fade(0, 0.4);
     clearInterval(this.timer);
   }
-  setVolume(v){ this.volume = v; if(this.playing) this._fade(v, 0.2); }
+  setVolume(v){ this.volume = v; if(this.playing) this._fade(v*this.duckF, 0.2); }
+  /** Musik leiser machen, z. B. wenn der Sprecher redet (1 = normal). */
+  duck(f){ this.duckF = f; if(this.playing) this._fade(this.volume*f, 0.8); }
   setEnabled(on){ this.enabled = on; on ? this.start() : this.stop(); }
   _fade(v, t){ if(!this.ctx) return; const g=this.master.gain, now=this.ctx.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(v*0.55, now+t); }
 

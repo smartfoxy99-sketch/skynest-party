@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Skynest Party – Lobby</title>
+<title>Skynest Party</title>
 <meta name="claude:search" content="A 3D lobby prototype for a futuristic online party game. After a title screen you stand in a half-round planetarium hall high up in a skyscraper, with up to eight players on glowing pads in front of a glass wall that looks out on a city with flying cars. The camera zooms out as players join, Fortnite-style, with start, settings and menu buttons.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Rubik:wght@400;500;700&display=swap">
@@ -120,6 +120,54 @@
   </form>
 </div>
 
+<!-- Spielregeln vor dem Start (nur Host) -->
+<div id="panelRules" class="panel hidden" role="dialog" aria-label="Spielregeln">
+  <form class="card wide" id="rulesForm">
+    <h2>Neues Spiel</h2>
+    <p class="hint">Lege die Regeln für diese Partie fest. Alle in der Party spielen damit.</p>
+    <div id="rulesList" class="rules"></div>
+    <div class="rules-btns">
+      <button type="button" data-close>Abbrechen</button>
+      <button type="submit" class="primary">Los geht's!</button>
+    </div>
+  </form>
+</div>
+
+<!-- Spielbrett-Oberfläche -->
+<section id="boardHud" class="hidden">
+  <header class="top">
+    <div class="top-left">
+      <button class="round" id="btnBoardMenu" aria-label="Menü">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div class="round-pill"><b id="hudRound">Runde 1</b><ul id="hudRules"></ul></div>
+    </div>
+    <div class="party"><div class="party-head"><span>Startplätze</span></div><ul id="hudPlayers" class="plist"></ul></div>
+  </header>
+  <div id="boardTags"></div>
+  <div id="caption" class="hidden"><b></b><span></span></div>
+  <div id="boardMsg" class="hidden">
+    <p class="kicker">Alle stehen bereit</p>
+    <h3>Du startest im <span id="boardMsgArea"></span></h3>
+    <p class="hint">Würfeln, Ereignisfelder und Minispiele bauen wir als Nächstes. Ziehen zum Drehen, Mausrad zum Zoomen.</p>
+    <div class="msg-btns">
+      <button id="btnView">Ganzes Brett</button>
+      <button id="btnReplay">Intro nochmal</button>
+    </div>
+  </div>
+  <button id="btnSkip" class="skip">Überspringen ›</button>
+</section>
+
+<div id="panelBoardMenu" class="panel hidden" role="dialog" aria-label="Spielmenü">
+  <div class="card">
+    <h2>Spielmenü</h2>
+    <button data-close>Weiterspielen</button>
+    <button id="btnBackLobby">Zurück zur Lobby</button>
+    <p id="backHint" class="hint"></p>
+  </div>
+</div>
+
+<div id="fade"><p>Spielbrett wird aufgebaut …</p></div>
 <div id="countdown" class="hidden"><span></span></div>
 <div id="toast" class="hidden"></div>
 <div id="fps" class="hidden"></div>
