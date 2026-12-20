@@ -1,0 +1,388 @@
+// Skynest Party – Lobby. Startet Titelbildschirm, baut Szene, steuert Kamera und Oberfläche.
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { buildCity, HORIZON } from './city.js';
+import { buildHall, PAD_POS } from './hall.js';
+import { createCharacter } from './characters.js';
+import { Party, MAX_PLAYERS, COLORS, cleanCode } from './net.js';
+
+const $ = id => document.getElementById(id);
+const PLAYERS = COLORS.map(color=>({ color }));
+
+// ---------- Einstellungen ----------
+const settings = { quality:'high', reflect:true, bloom:true, parallax:true, fps:false };
+try { Object.assign(settings, JSON.parse(localStorage.getItem('skynest-settings')||'{}')); } catch(e){}
+const saveSettings = ()=>{ try{ localStorage.setItem('skynest-settings', JSON.stringify(settings)); }catch(e){} };
+
+// ---------- Renderer ----------
+const canvas = $('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, powerPreference:'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.92;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+canvas.addEventListener('webglcontextlost', e=>{ e.preventDefault(); console.warn('WebGL-Kontext verloren – wird wiederhergestellt'); });
+canvas.addEventListener('webglcontextrestored', ()=>{ applySettings(); });
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(HORIZON.clone().lerp(new THREE.Color('#5a3f8a'),0.5), 0.0013);
+const camera = new THREE.PerspectiveCamera(38, innerWidth/innerHeight, 0.1, 4000);
+
+const city = buildCity(scene);
+const H = buildHall(scene);
+
+// Umgebungs-Reflexionen einmal aus der Szene erzeugen (Stadt + Halle)
+{
+  const pm = new THREE.PMREMGenerator(renderer);
+  H.mirror.visible = false;
+  const env = pm.fromScene(scene, 0.04, 0.5, 3000, { position:new THREE.Vector3(0,2,-2) });
+  scene.environment = env.texture;
+  scene.environmentIntensity = 0.6;
+  H.mirror.visible = true;
+  pm.dispose();
+}
+
+// Charaktere
+const chars = PLAYERS.map((p,i)=>{
+  const c = createCharacter(p.color);
+  c.root.position.copy(PAD_POS[i]).setY(0.22);
+  scene.add(c.root);
+  return c;
+});
+
+// ---------- Postprocessing ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+// Schutz: ein einziges NaN/Inf-Pixel würde vom Bloom übers ganze Bild verschmiert -> schwarzer Bildschirm
+const sanitize = new ShaderPass({
+  uniforms:{ tDiffuse:{value:null} },
+  vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader:`uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){ vec4 c=texture2D(tDiffuse,vUv);
+      if(any(isnan(c)) || any(isinf(c))) c=vec4(0.,0.,0.,1.);
+      gl_FragColor=vec4(clamp(c.rgb,0.,40.),c.a); }`
+});
+composer.addPass(sanitize);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.45, 1.05);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+const vignette = new ShaderPass({
+  uniforms:{ tDiffuse:{value:null}, uAmt:{value:0.9} },
+  vertexShader:`varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+  fragmentShader:`uniform sampler2D tDiffuse; uniform float uAmt; varying vec2 vUv;
+    void main(){ vec4 c=texture2D(tDiffuse,vUv); vec2 d=vUv-.5; float v=smoothstep(.85,.25,length(d*vec2(1.,.8))); c.rgb*=mix(1.,v,uAmt*.55)+0.0; gl_FragColor=c; }`
+});
+composer.addPass(vignette);
+
+function applySettings(){
+  const pr = { low:0.75, mid:1, high:Math.min(devicePixelRatio,1.5) }[settings.quality] || 1;
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  renderer.shadowMap.enabled = settings.quality !== 'low';
+  H.sun.castShadow = settings.quality !== 'low';
+  H.mirror.visible = settings.reflect;
+  bloom.enabled = settings.bloom;
+  $('fps').classList.toggle('hidden', !settings.fps);
+  $('setQuality').value = settings.quality;
+  $('setReflect').checked = settings.reflect;
+  $('setBloom').checked = settings.bloom;
+  $('setParallax').checked = settings.parallax;
+  $('setFps').checked = settings.fps;
+  resize();
+}
+function resize(){
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w,h,false); composer.setSize(w,h);
+  camera.aspect = w/h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+
+// ---------- Spielzustand ----------
+let mode = 'title';        // title | lobby
+let nPlayers = 0;          // Anzahl belegter Plätze
+let members = [];          // [{id,name,color,slot,bot,isMe,host}] – nach Slot sortiert
+let partyInfo = { code:null, isHost:true, online:false };
+const hot = self.claude?.hot;
+let myName = 'Spieler';
+try { myName = localStorage.getItem('skynest-name') || ('Spieler' + (100+Math.floor(Math.random()*900))); } catch(e){ myName = 'Spieler' + (100+Math.floor(Math.random()*900)); }
+
+function highestSlot(){ return members.reduce((m,p)=>Math.max(m,p.slot), -1); }
+function visiblePads(){ const used = highestSlot()+1; return Math.min(MAX_PLAYERS, Math.max(4, used + (used>=4 && used<MAX_PLAYERS ? 1 : 0))); }
+function memberAt(slot){ return members.find(m=>m.slot===slot); }
+
+function applyMembers(list){
+  members = list;
+  nPlayers = members.length;
+  if(mode!=='lobby') return renderParty();
+  for(let i=0;i<MAX_PLAYERS;i++){
+    const m = memberAt(i);
+    if(m && !chars[i].visible){ chars[i].show(); H.pads[i].flash = 1; }
+    if(!m && chars[i].visible) chars[i].hide();
+    H.pads[i].occupied = !!m;
+    H.pads[i].color.set(COLORS[i]);
+  }
+  renderParty();
+}
+
+function renderParty(){
+  $('count').textContent = `${nPlayers}/${MAX_PLAYERS}`;
+  const ul = $('partyList'); ul.innerHTML = '';
+  members.forEach(p=>{
+    const li = document.createElement('li');
+    const dot = document.createElement('i'); dot.style.background = p.color; dot.style.color = p.color;
+    const name = document.createElement('span'); name.textContent = p.name + (p.isMe?' (du)':'') + (p.host?' · Host':'');
+    const ready = document.createElement('small'); ready.textContent = p.bot ? 'Bot' : 'bereit';
+    li.append(dot,name,ready); ul.append(li);
+  });
+  const host = partyInfo.isHost;
+  $('partyCode').textContent = partyInfo.code || (partyInfo.online ? '…' : 'offline');
+  $('btnCopy').disabled = !partyInfo.code;
+  $('btnAdd').hidden = $('btnRemove').hidden = !host;
+  $('btnAdd').disabled = !host || nPlayers>=MAX_PLAYERS;
+  $('btnRemove').disabled = !host || !members.some(m=>m.bot);
+  $('btnStart').disabled = !host;
+  $('btnStart').textContent = host ? 'Spiel starten' : 'Warte auf Host …';
+  $('btnStart').classList.toggle('waiting', !host);
+}
+
+const party = new Party({
+  onState: (list, info)=>{ partyInfo = info; applyMembers(list); },
+  onStart: ()=>runCountdown(),
+  onStatus: msg=>{ $('netStatus').textContent = msg; },
+  onError: msg=>toast(msg),
+  onHostLost: ()=>{ createOwnParty(); },
+});
+
+async function createOwnParty(){
+  $('netStatus').textContent = 'Party wird erstellt …';
+  const code = await party.host(myName);
+  if(code){
+    $('netStatus').textContent = 'Schick Freunden den Link oder den Code.';
+    try{ history.replaceState(null,'', location.pathname + '?party=' + code + keepPeerhost()); }catch(e){}
+  }
+}
+function keepPeerhost(){ const ph = new URLSearchParams(location.search).get('peerhost'); return ph ? '&peerhost='+encodeURIComponent(ph) : ''; }
+async function joinParty(code){
+  $('netStatus').textContent = 'Verbinde mit Party ' + code + ' …';
+  try{
+    await party.join(code, myName);
+    $('netStatus').textContent = 'Du bist in der Party von jemand anderem.';
+    try{ history.replaceState(null,'', location.pathname + '?party=' + code + keepPeerhost()); }catch(e){}
+    return true;
+  }catch(e){
+    $('netStatus').textContent = '';
+    throw e;
+  }
+}
+
+// Namensschilder (HTML, damit sie scharf bleiben)
+const tags = PLAYERS.map((p,i)=>{
+  const d = document.createElement('div'); d.className='tag'; d.style.setProperty('--c',p.color);
+  $('tags').append(d); return d;
+});
+
+// ---------- Kamera ----------
+const camPos = new THREE.Vector3(0, 2.6, 3.5), camLook = new THREE.Vector3(0, 6, -60);
+const wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3();
+let wantFov = 38;
+const mouse = new THREE.Vector2();
+addEventListener('pointermove', e=>{ mouse.set(e.clientX/innerWidth*2-1, e.clientY/innerHeight*2-1); });
+
+function lobbyFraming(n){
+  // Box um die sichtbaren Plattformen inkl. Figurenhöhe
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+  for(let i=0;i<n;i++){ const p=PAD_POS[i]; minX=Math.min(minX,p.x); maxX=Math.max(maxX,p.x); minZ=Math.min(minZ,p.z); maxZ=Math.max(maxZ,p.z); }
+  const cx = (minX+maxX)/2, cz = (minZ+maxZ)/2;
+  const look = new THREE.Vector3(cx, 1.45, cz - 0.5);
+  const dir = new THREE.Vector3(0, 0.2, 1).normalize();
+  // Jede Plattform (inkl. Figur) muss ins Bild passen – vordere Plattformen sind näher an der Kamera.
+  // Reicht der Raum nicht (Hochformat), wird das Sichtfeld breiter statt die Kamera durch die Wand zu schieben.
+  let fov = 38, d = 0;
+  for(; fov<=95; fov+=1){
+    const vfov = THREE.MathUtils.degToRad(fov);
+    const tanH = Math.tan(vfov/2)*camera.aspect;
+    let need = 2.6 / Math.tan(vfov/2);
+    for(let i=0;i<n;i++){ const p=PAD_POS[i]; need = Math.max(need, (Math.abs(p.x-cx)+1.7)/tanH + (p.z-look.z)); }
+    d = Math.max(need/dir.z, 7.5);
+    if(look.z + d*dir.z < 11.8) break;
+  }
+  d = Math.min(d, (11.8-look.z)/dir.z);
+  wantFov = fov;
+  wantLook.copy(look);
+  wantPos.copy(look).addScaledVector(dir, d);
+}
+
+// ---------- Ablauf ----------
+let introT = 0;
+let joinedOnce = false;
+function enterLobby(){
+  if(mode!=='title') return;
+  mode = 'lobby';
+  $('title').classList.add('leave');
+  setTimeout(()=>{ $('title').classList.add('hidden'); $('title').classList.remove('leave'); $('hud').classList.remove('hidden'); }, 700);
+  introT = 0;
+  setTimeout(()=>applyMembers(members), 900);
+  if(!joinedOnce){
+    joinedOnce = true;
+    const code = cleanCode(new URLSearchParams(location.search).get('party'));
+    if(code.length===5){
+      joinParty(code).catch(e=>{ toast(e.message + ' Du bekommst eine eigene Party.'); createOwnParty(); });
+    } else createOwnParty();
+  }
+}
+function toTitle(){
+  closePanels();
+  mode = 'title';
+  $('hud').classList.add('hidden');
+  $('title').classList.remove('hidden');
+  for(let i=0;i<MAX_PLAYERS;i++) chars[i].hide(), H.pads[i].occupied=false;
+}
+
+// Eingabe: beliebige Taste startet
+addEventListener('keydown', e=>{
+  if(mode==='title'){ if(!$('loader').classList.contains('fade')) return; e.preventDefault(); enterLobby(); return; }
+  if(e.target.closest?.('input,select,textarea')) return;
+  if(e.key==='Escape'){ if(openPanel) closePanels(); else showPanel('panelMenu'); }
+  else if((e.key==='Enter'||e.key===' ') && !openPanel && document.activeElement===document.body){ e.preventDefault(); startGame(); }
+});
+$('title').addEventListener('pointerdown', ()=>enterLobby());
+
+// Panels
+let openPanel = null;
+function showPanel(id){ closePanels(); openPanel=id; $(id).classList.remove('hidden'); $(id).querySelector('button,select')?.focus(); }
+function closePanels(){ document.querySelectorAll('.panel').forEach(p=>p.classList.add('hidden')); openPanel=null; }
+document.querySelectorAll('.panel').forEach(p=>{
+  p.addEventListener('pointerdown', e=>{ if(e.target===p) closePanels(); });
+  p.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click', closePanels));
+});
+$('btnMenu').addEventListener('click', ()=>showPanel('panelMenu'));
+$('btnSettings').addEventListener('click', ()=>showPanel('panelSettings'));
+$('btnToTitle').addEventListener('click', toTitle);
+$('btnHelp').addEventListener('click', ()=>$('helpText').classList.toggle('hidden'));
+$('btnAdd').addEventListener('click', ()=>party.addBot());
+$('btnRemove').addEventListener('click', ()=>party.removeBot());
+$('btnCopy').addEventListener('click', async ()=>{
+  const link = location.origin + location.pathname + '?party=' + partyInfo.code + keepPeerhost();
+  try{ await navigator.clipboard.writeText(link); toast('Link kopiert! Schick ihn deinen Freunden.'); }
+  catch(e){ toast('Party-Code: ' + partyInfo.code); }
+});
+$('btnJoin').addEventListener('click', ()=>{
+  $('inName').value = myName; $('inCode').value = ''; $('joinError').classList.add('hidden');
+  showPanel('panelParty'); $('inCode').focus();
+});
+function saveName(){
+  const n = $('inName').value.trim().slice(0,16);
+  if(n && n!==myName){ myName = n; try{ localStorage.setItem('skynest-name', n); }catch(e){} party.setName(n); }
+}
+$('joinForm').addEventListener('submit', async e=>{
+  e.preventDefault();
+  saveName();
+  const code = cleanCode($('inCode').value);
+  if(!code){ closePanels(); return; }      // nur Name geändert
+  const btn = e.submitter; if(btn) btn.disabled = true;
+  try{ await joinParty(code); closePanels(); toast('Du bist der Party ' + code + ' beigetreten!'); }
+  catch(err){ $('joinError').textContent = err.message; $('joinError').classList.remove('hidden'); if(!party.peer) createOwnParty(); }
+  finally{ if(btn) btn.disabled = false; }
+});
+$('btnNewParty').addEventListener('click', ()=>{ saveName(); closePanels(); createOwnParty(); });
+$('setQuality').addEventListener('change', e=>{ settings.quality=e.target.value; saveSettings(); applySettings(); });
+[['setReflect','reflect'],['setBloom','bloom'],['setParallax','parallax'],['setFps','fps']].forEach(([id,k])=>
+  $(id).addEventListener('change', e=>{ settings[k]=e.target.checked; saveSettings(); applySettings(); }));
+
+// Spiel starten (Countdown – das Spielbrett folgt im nächsten Schritt)
+let counting = false;
+function startGame(){
+  if(counting || mode!=='lobby' || !partyInfo.isHost) return;
+  party.startGame();
+}
+function runCountdown(){
+  if(counting || mode!=='lobby') return;
+  counting = true;
+  const btn = $('btnStart'); btn.classList.add('waiting'); btn.textContent = 'Startet …';
+  const cd = $('countdown'), span = cd.querySelector('span');
+  cd.classList.remove('hidden');
+  let n = 3;
+  const tick = ()=>{
+    if(n===0){
+      cd.classList.add('hidden'); counting=false; renderParty();
+      toast('Hier geht es später aufs Spielbrett. Das bauen wir als Nächstes!');
+      return;
+    }
+    span.textContent = n; span.style.animation='none'; void span.offsetWidth; span.style.animation='';
+    H.pads.forEach((p,i)=>{ if(p.occupied) p.flash = 0.8; });
+    chars.forEach(c=>c.visible && c.wave());
+    n--; setTimeout(tick, 900);
+  };
+  tick();
+}
+$('btnStart').addEventListener('click', startGame);
+let toastTimer;
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.add('hidden'), 3800); }
+
+// ---------- Loop ----------
+let last = performance.now(), t = 0;
+let fpsAcc=0, fpsN=0;
+const v3 = new THREE.Vector3();
+function frame(){
+  const now = performance.now(); const dt = Math.min((now-last)/1000, 0.05); last = now; t += dt;
+
+  if(mode==='title'){
+    // Langsamer Schwenk über die Skyline
+    wantPos.set(Math.sin(t*0.08)*2.2, 2.4 + Math.sin(t*0.13)*0.3, 3.5);
+    wantLook.set(Math.sin(t*0.05)*40, 10, -80);
+  } else {
+    lobbyFraming(visiblePads());
+    if(settings.parallax){ wantPos.x += mouse.x*0.6; wantPos.y += -mouse.y*0.3; }
+    introT += dt;
+  }
+  const k = 1 - Math.exp(-dt * (mode==='lobby' && introT<2.5 ? 1.6 : 2.4));
+  camPos.lerp(wantPos, k); camLook.lerp(wantLook, k);
+  camera.position.copy(camPos); camera.lookAt(camLook);
+  if(mode==='title') wantFov = 38;
+  if(Math.abs(camera.fov-wantFov)>0.01){ camera.fov += (wantFov-camera.fov)*k; camera.updateProjectionMatrix(); }
+
+  city.update(t, dt);
+  H.update(t, dt, mode==='lobby' ? visiblePads() : 4);
+  chars.forEach((c,i)=>{
+    c.update(t, dt);
+    c.root.lookAt(v3.set(camera.position.x, c.root.position.y, camera.position.z));
+  });
+
+  // Namensschilder
+  const hudOn = mode==='lobby';
+  tags.forEach((el,i)=>{
+    const show = hudOn && i < visiblePads() && H.pads[i].scale>0.6;
+    if(!show){ el.style.opacity=0; return; }
+    v3.copy(PAD_POS[i]).setY(2.45).project(camera);
+    el.style.left = ((v3.x+1)/2*innerWidth)+'px';
+    el.style.top = ((1-v3.y)/2*innerHeight)+'px';
+    el.style.opacity = 1;
+    const m = memberAt(i);
+    el.classList.toggle('free', !m);
+    el.classList.toggle('you', !!m?.isMe);
+    const txt = m ? m.name : 'Freier Platz';
+    if(el.textContent!==txt) el.textContent = txt;
+  });
+
+  composer.render(dt);
+
+  if(settings.fps){ fpsAcc+=dt; fpsN++; if(fpsAcc>0.5){ $('fps').textContent = Math.round(fpsN/fpsAcc)+' FPS'; fpsAcc=0; fpsN=0; } }
+  requestAnimationFrame(frame);
+}
+
+applySettings();
+// Nach einem Neuladen den Stand wiederherstellen
+const boot = (d={})=>{
+  requestAnimationFrame(frame);
+  setTimeout(()=>{
+    $('loader').classList.add('fade');
+    $('title').classList.remove('hidden');
+    if(d.mode==='lobby'){ mode='title'; enterLobby(); }
+  }, 400);
+};
+hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skynest Party – Lobby</title>
+<meta name="claude:search" content="A 3D lobby prototype for a futuristic online party game. After a title screen you stand in a half-round planetarium hall high up in a skyscraper, with up to eight players on glowing pads in front of a glass wall that looks out on a city with flying cars. The camera zooms out as players join, Fortnite-style, with start, settings and menu buttons.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Rubik:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="vendor/peerjs.min.js"></script>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<!-- Ladebildschirm -->
+<div id="loader"><div class="spin"></div><p>Headquarter wird geladen …</p></div>
+
+<!-- Titelbildschirm -->
+<section id="title" class="hidden">
+  <div class="logo">
+    <span class="logo-top">Skynest</span>
+    <span class="logo-bottom">Party</span>
+    <span class="logo-tag">Headquarter · 2099</span>
+  </div>
+  <p class="press">Drücke eine beliebige Taste</p>
+</section>
+
+<!-- Lobby-Oberfläche -->
+<section id="hud" class="hidden">
+  <header class="top">
+    <div class="top-left">
+      <button class="round" id="btnMenu" aria-label="Menü">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <button class="round" id="btnSettings" aria-label="Einstellungen">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>
+      </button>
+      <div class="brand">Skynest Party</div>
+    </div>
+    <div class="party">
+      <div class="party-head"><span>Party</span><b id="count">1/8</b></div>
+      <ul id="partyList"></ul>
+    </div>
+  </header>
+
+  <div id="tags"></div>
+
+  <footer class="bottom">
+    <div class="demo" id="partyBox">
+      <span>Party-Code</span>
+      <div class="code-row"><b id="partyCode">…</b><button id="btnCopy">Link kopieren</button></div>
+      <div class="demo-btns">
+        <button id="btnJoin">Beitreten / Name</button>
+        <button id="btnRemove" aria-label="Bot entfernen">− Bot</button>
+        <button id="btnAdd" aria-label="Bot hinzufügen">+ Bot</button>
+      </div>
+      <small id="netStatus"></small>
+    </div>
+    <div class="start-wrap">
+      <div class="mode"><b>Partymodus</b><span>Brettspiel · bis zu 8 Spieler</span></div>
+      <button id="btnStart" class="start">Spiel starten</button>
+    </div>
+  </footer>
+</section>
+
+<!-- Panels -->
+<div id="panelMenu" class="panel hidden" role="dialog" aria-label="Menü">
+  <div class="card">
+    <h2>Menü</h2>
+    <button data-close>Zurück zur Lobby</button>
+    <button id="btnToTitle">Zum Titelbildschirm</button>
+    <button id="btnHelp">Steuerung</button>
+    <p id="helpText" class="hint hidden">Maus bewegen: Kamera neigt sich leicht. Esc: Menü öffnen oder schließen. Leertaste/Enter: Spiel starten (nur der Host). Freunde joinen über den Party-Link oder den 5-stelligen Code.</p>
+  </div>
+</div>
+
+<div id="panelSettings" class="panel hidden" role="dialog" aria-label="Einstellungen">
+  <div class="card">
+    <h2>Einstellungen</h2>
+    <label class="row">Grafikqualität
+      <select id="setQuality">
+        <option value="low">Niedrig</option>
+        <option value="mid">Mittel</option>
+        <option value="high">Hoch</option>
+      </select>
+    </label>
+    <label class="row">Bodenspiegelung <input type="checkbox" id="setReflect"></label>
+    <label class="row">Leuchteffekte (Bloom) <input type="checkbox" id="setBloom"></label>
+    <label class="row">Kamera folgt der Maus <input type="checkbox" id="setParallax"></label>
+    <label class="row">FPS anzeigen <input type="checkbox" id="setFps"></label>
+    <button data-close>Fertig</button>
+  </div>
+</div>
+
+<div id="panelParty" class="panel hidden" role="dialog" aria-label="Party">
+  <form class="card" id="joinForm">
+    <h2>Party</h2>
+    <label class="field">Dein Name <input id="inName" maxlength="16" autocomplete="nickname"></label>
+    <label class="field">Party-Code eines Freundes <input id="inCode" maxlength="5" autocomplete="off" placeholder="z. B. K7QX2" style="text-transform:uppercase"></label>
+    <p id="joinError" class="hint err hidden"></p>
+    <button type="submit" class="primary">Beitreten</button>
+    <button type="button" id="btnNewParty">Eigene neue Party erstellen</button>
+    <button type="button" data-close>Abbrechen</button>
+  </form>
+</div>
+
+<div id="countdown" class="hidden"><span></span></div>
+<div id="toast" class="hidden"></div>
+<div id="fps" class="hidden"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
