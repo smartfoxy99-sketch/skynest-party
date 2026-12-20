@@ -6,6 +6,9 @@ const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const PREFIX = 'skynest-party-v1-';
 export const MAX_PLAYERS = 8;
 export const COLORS = ['#ffcc33','#3fd0ff','#ff5fa2','#7cff6b','#b18cff','#ff8a3d','#4ef2c8','#ff4d5e'];
+import { SKINS, SKIN_IDS } from './skins.js';
+const cleanSkin = s => SKIN_IDS.has(s) ? s : SKINS[0].id;
+const randomSkin = () => SKINS[(Math.random()*SKINS.length)|0].id;
 const BOT_NAMES = ['NeoFuchs','Pixelbär','Zappy','Mira','Kobo','Luma','Eulenmann','Blip'];
 
 export function randomCode(){ let s=''; for(let i=0;i<5;i++) s+=ALPHABET[(Math.random()*ALPHABET.length)|0]; return s; }
@@ -32,7 +35,7 @@ export class Party {
     this.conns = new Map();     // Host: peerId -> conn
     this.hostConn = null;       // Client: Verbindung zum Host
     this.members = [];
-    this.myId = null; this.myName = 'Spieler';
+    this.myId = null; this.myName = 'Spieler'; this.mySkin = SKINS[0].id;
     this.online = false;
   }
   get available(){ return typeof window.peerjs?.Peer === 'function'; }
@@ -40,7 +43,7 @@ export class Party {
   _newPeer(id){
     return new Promise((resolve, reject)=>{
       const p = id ? new window.peerjs.Peer(id, peerOptions()) : new window.peerjs.Peer(peerOptions());
-      const t = setTimeout(()=>{ reject(new Error('timeout')); try{p.destroy();}catch(e){} }, 9000);
+      const t = setTimeout(()=>{ reject(new Error('timeout')); try{p.destroy();}catch(e){} }, 15000);
       p.on('open', ()=>{ clearTimeout(t); resolve(p); });
       p.on('error', e=>{ clearTimeout(t); reject(e); });
     });
@@ -55,9 +58,9 @@ export class Party {
   }
 
   // ---------- Host ----------
-  async host(name){
+  async host(name, skin){
     await this.leave();
-    this.myName = cleanName(name);
+    this.myName = cleanName(name); this.mySkin = cleanSkin(skin);
     this.isHost = true;
     this.members = [];
     if(!this.available) return this._offline('Online-Modus nicht verfügbar – du spielst offline.');
@@ -73,7 +76,7 @@ export class Party {
     if(!this.peer) return this._offline('Party konnte nicht erstellt werden.');
     this.online = true;
     this.myId = this.peer.id;
-    this.members = [{ id:this.myId, name:this.myName, slot:0, bot:false, host:true }];
+    this.members = [{ id:this.myId, name:this.myName, skin:this.mySkin, slot:0, bot:false, host:true }];
     this.peer.on('connection', conn=>this._onClient(conn));
     this.peer.on('disconnected', ()=>{ try{ this.peer.reconnect(); }catch(e){} });
     this._broadcast();
@@ -83,7 +86,7 @@ export class Party {
   _offline(msg){
     this.online = false; this.code = null; this.isHost = true;
     this.myId = 'local';
-    this.members = [{ id:'local', name:this.myName, slot:0, bot:false, host:true }];
+    this.members = [{ id:'local', name:this.myName, skin:this.mySkin, slot:0, bot:false, host:true }];
     this.ev.onStatus?.(msg);
     this._emitState();
     return null;
@@ -103,8 +106,10 @@ export class Party {
           else { conn.send({t:'full'}); setTimeout(()=>conn.close(),300); return; }
         }
         this.conns.set(conn.peer, conn);
-        this.members.push({ id:conn.peer, name:cleanName(msg.name), slot:this._freeSlot(), bot:false, host:false });
+        this.members.push({ id:conn.peer, name:cleanName(msg.name), skin:cleanSkin(msg.skin), slot:this._freeSlot(), bot:false, host:false });
         this._broadcast();
+      } else if(msg.t==='skin'){
+        const m = this.members.find(m=>m.id===conn.peer); if(m){ m.skin=cleanSkin(msg.skin); this._broadcast(); }
       } else if(msg.t==='name'){
         const m = this.members.find(m=>m.id===conn.peer); if(m){ m.name=cleanName(msg.name); this._broadcast(); }
       }
@@ -117,7 +122,7 @@ export class Party {
     if(!this.isHost || this.members.length>=MAX_PLAYERS) return;
     const used = new Set(this.members.map(m=>m.name));
     const name = BOT_NAMES.find(n=>!used.has(n)) || 'Bot';
-    this.members.push({ id:'bot-'+Math.random().toString(36).slice(2,8), name, slot:this._freeSlot(), bot:true, host:false });
+    this.members.push({ id:'bot-'+Math.random().toString(36).slice(2,8), name, skin:randomSkin(), slot:this._freeSlot(), bot:true, host:false });
     this._broadcast();
   }
   removeBot(){
@@ -130,6 +135,11 @@ export class Party {
     if(this.isHost){ const me=this.members.find(m=>m.id===this.myId); if(me){ me.name=this.myName; this._broadcast(); } }
     else this.hostConn?.send({t:'name', name:this.myName});
   }
+  setSkin(skin){
+    this.mySkin = cleanSkin(skin);
+    if(this.isHost){ const me=this.members.find(m=>m.id===this.myId); if(me){ me.skin=this.mySkin; this._broadcast(); } }
+    else this.hostConn?.send({t:'skin', skin:this.mySkin});
+  }
   startGame(){
     if(!this.isHost) return;
     this.conns.forEach(c=>{ try{ c.send({t:'start'}); }catch(e){} });
@@ -137,7 +147,7 @@ export class Party {
   }
 
   _broadcast(){
-    const list = this.members.map(({id,name,slot,bot,host})=>({id,name,slot,bot,host}));
+    const list = this.members.map(({id,name,skin,slot,bot,host})=>({id,name,skin,slot,bot,host}));
     this.conns.forEach(c=>{ try{ c.send({t:'state', members:list, code:this.code}); }catch(e){} });
     this._emitState();
   }
@@ -151,32 +161,33 @@ export class Party {
   }
 
   // ---------- Client ----------
-  async join(code, name){
+  async join(code, name, skin){
     code = cleanCode(code);
     if(code.length!==5) throw new Error('Der Code hat 5 Zeichen.');
     if(!this.available) throw new Error('Online-Modus ist hier nicht verfügbar.');
     await this.leave();
-    this.myName = cleanName(name);
+    this.myName = cleanName(name); this.mySkin = cleanSkin(skin);
     try{ this.peer = await this._newPeer(); }
     catch(e){ throw new Error('Keine Verbindung zum Party-Server.'); }
     this.myId = this.peer.id;
     const conn = this.peer.connect(PREFIX+code, { reliable:true });
     await new Promise((resolve, reject)=>{
-      const t = setTimeout(()=>reject(new Error('Party nicht gefunden. Stimmt der Code?')), 9000);
-      this.peer.on('error', e=>{ if(e?.type==='peer-unavailable'){ clearTimeout(t); reject(new Error('Party nicht gefunden. Stimmt der Code?')); } });
+      const t = setTimeout(()=>reject(new Error('Party nicht gefunden. Stimmt der Code?')), 15000);
+      this.peer.on('error', e=>{ console.warn('Party-Fehler:', e?.type, e?.message); if(e?.type==='peer-unavailable'){ clearTimeout(t); reject(new Error('Party nicht gefunden. Stimmt der Code?')); } });
       conn.on('open', ()=>{ clearTimeout(t); resolve(); });
+      conn.on('error', e=>console.warn('Verbindungsfehler:', e?.type, e?.message));
     }).catch(async e=>{ await this.leave(); throw e; });
     this.hostConn = conn; this.code = code; this.isHost = false; this.online = true;
     conn.on('data', msg=>{
       if(!msg || typeof msg!=='object') return;
       if(msg.t==='state' && Array.isArray(msg.members)){
-        this.members = msg.members.slice(0,MAX_PLAYERS).map(m=>({ id:String(m.id), name:cleanName(m.name), slot:Math.max(0,Math.min(7,m.slot|0)), bot:!!m.bot, host:!!m.host }));
+        this.members = msg.members.slice(0,MAX_PLAYERS).map(m=>({ id:String(m.id), name:cleanName(m.name), skin:cleanSkin(m.skin), slot:Math.max(0,Math.min(7,m.slot|0)), bot:!!m.bot, host:!!m.host }));
         this._emitState();
       } else if(msg.t==='start'){ this.ev.onStart?.(); }
       else if(msg.t==='full'){ this.ev.onError?.('Die Party ist voll.'); }
     });
     conn.on('close', ()=>{ if(this.hostConn===conn){ this.ev.onError?.('Die Verbindung zur Party wurde beendet.'); this.ev.onHostLost?.(); } });
-    conn.send({ t:'hello', name:this.myName });
+    conn.send({ t:'hello', name:this.myName, skin:this.mySkin });
     return code;
   }
 }

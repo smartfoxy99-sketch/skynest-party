@@ -110,6 +110,7 @@ export function buildHall(scene){
 
   const frameMat = new THREE.MeshStandardMaterial({color:0x2a2f52, roughness:0.35, metalness:0.85});
   const lightStripMat = new THREE.MeshBasicMaterial({color:new THREE.Color(0.4,1.6,2.2)});
+  const pillarStripMat = new THREE.MeshBasicMaterial({color:new THREE.Color(0.25,0.8,1.1)});
   const pinkStripMat = new THREE.MeshBasicMaterial({color:new THREE.Color(3.0,0.7,1.8)});
   // Sprossen (vertikal) – abgerundete Profile
   const mull = new THREE.CapsuleGeometry(0.07, GLASS_H, 4, 12);
@@ -127,7 +128,7 @@ export function buildHall(scene){
     p.position.set(Math.sin(a)*(ROOM_R+0.15), GLASS_H/2, -Math.cos(a)*(ROOM_R+0.15));
     p.castShadow = true;
     hall.add(p);
-    const s = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, GLASS_H-0.6, 4, 8), lightStripMat);
+    const s = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, GLASS_H-0.6, 4, 8), pillarStripMat);
     s.position.copy(p.position).multiplyScalar((ROOM_R-0.2)/(ROOM_R+0.15)); s.position.y = GLASS_H/2;
     hall.add(s);
   });
@@ -232,7 +233,7 @@ export function buildHall(scene){
 
   // ----- Licht -----
   scene.add(new THREE.HemisphereLight(0x8fa6ff, 0x2a1840, 0.6));
-  const sun = new THREE.DirectionalLight(0xffb48a, 2.6);
+  const sun = new THREE.DirectionalLight(0xffb48a, 1.6);
   sun.position.copy(SUN_DIR).multiplyScalar(30).setY(14);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024,1024);
@@ -270,7 +271,7 @@ export function buildHall(scene){
       const bm = p.beam.material.uniforms;
       bm.uTime.value = t + i;
       bm.uColor.value.copy(target);
-      const bTarget = (p.occupied?0.3:0.1) + p.flash*1.1;
+      const bTarget = (p.occupied?0.16:0.07) + p.flash*0.7;
       bm.uOpacity.value += (bTarget - bm.uOpacity.value)*Math.min(1,dt*5);
     });
   }

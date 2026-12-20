@@ -136,3 +136,25 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .card .primary:hover{background:#ffe066}
 .err{color:#ff9db5}
 input{-webkit-user-select:text;user-select:text}
+
+.tabs{position:absolute;left:50%;top:18px;transform:translateX(-50%);display:flex;gap:6px;padding:6px;border-radius:99px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(10px);pointer-events:auto}
+.tabs button{border:0;background:transparent;border-radius:99px;padding:10px 22px;min-height:44px;font-family:Unbounded,sans-serif;font-weight:700;font-size:15px;color:var(--dim)}
+.tabs button[aria-selected=true]{background:#fff;color:#1b1240}
+#skinPanel{position:absolute;right:20px;top:90px;bottom:20px;width:min(430px,46vw);display:flex;flex-direction:column;gap:10px;
+  background:rgba(14,18,44,.78);border:1px solid var(--line);border-radius:22px;padding:16px;backdrop-filter:blur(12px);pointer-events:auto;animation:liIn .35s ease-out}
+.skin-head{display:flex;justify-content:space-between;align-items:baseline}
+.skin-head h2{margin:0;font-family:Unbounded,sans-serif;font-size:22px}
+.skin-head span{color:var(--accent);font-weight:700}
+.skin-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;overflow-y:auto;padding:4px;flex:1}
+.skin-grid button{position:relative;border:2px solid transparent;border-radius:16px;background:linear-gradient(180deg,#26306a,#18204a);padding:6px 4px 8px;display:grid;gap:4px;justify-items:center;transition:transform .12s,border-color .12s}
+.skin-grid button:hover{transform:translateY(-3px);border-color:rgba(255,255,255,.35)}
+.skin-grid button[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 18px rgba(255,210,63,.45)}
+.skin-grid img{width:100%;aspect-ratio:240/270;object-fit:cover;border-radius:10px;background:#1d2552}
+.skin-grid span{font-size:13px;font-weight:600}
+.skin-mode .bottom .demo,.skin-mode .party,.skin-mode .mode{display:none}
+input[type=range]{width:140px;accent-color:var(--accent)}
+@media (max-width:700px){
+  .tabs{top:76px}
+  .tabs button{padding:8px 14px;font-size:13px}
+  #skinPanel{left:12px;right:12px;width:auto;top:auto;height:46vh;bottom:96px}
+}

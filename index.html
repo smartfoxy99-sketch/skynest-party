@@ -41,6 +41,10 @@
       </button>
       <div class="brand">Skynest Party</div>
     </div>
+    <nav class="tabs" role="tablist">
+      <button role="tab" id="tabLobby" aria-selected="true">Lobby</button>
+      <button role="tab" id="tabSkins" aria-selected="false">Skins</button>
+    </nav>
     <div class="party">
       <div class="party-head"><span>Party</span><b id="count">1/8</b></div>
       <ul id="partyList"></ul>
@@ -48,6 +52,12 @@
   </header>
 
   <div id="tags"></div>
+
+  <aside id="skinPanel" class="hidden" aria-label="Skins">
+    <div class="skin-head"><h2>Skins</h2><span id="skinCurrent"></span></div>
+    <div id="skinGrid" class="skin-grid"></div>
+    <p class="hint">Dein Skin wird sofort für alle in der Party sichtbar.</p>
+  </aside>
 
   <footer class="bottom">
     <div class="demo" id="partyBox">
@@ -92,6 +102,8 @@
     <label class="row">Leuchteffekte (Bloom) <input type="checkbox" id="setBloom"></label>
     <label class="row">Kamera folgt der Maus <input type="checkbox" id="setParallax"></label>
     <label class="row">FPS anzeigen <input type="checkbox" id="setFps"></label>
+    <label class="row">Musik <input type="checkbox" id="setMusic"></label>
+    <label class="row">Lautstärke <input type="range" id="setVolume" min="0" max="100" step="1"></label>
     <button data-close>Fertig</button>
   </div>
 </div>

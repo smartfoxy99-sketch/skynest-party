@@ -1,5 +1,6 @@
 // Platzhalter-Charaktere: runde "Bohnen-Bots" mit Visier, schwebenden Händen und Antenne.
 import * as THREE from 'three';
+import { instantiateSkin } from './skins.js';
 
 const shared = {};
 function geos(){
@@ -54,7 +55,28 @@ export function createCharacter(color){
   root.scale.setScalar(0.001);
   const state = { appear:0, target:0, seed:Math.random()*10, blink:0, nextBlink:1+Math.random()*3, wave:0 };
 
+  // ---- Skin (GLB-Modell) statt Bohnen-Bot ----
+  let skin = null, skinWant = null, skinToken = 0;
+  const beanParts = [bodyG, ...hands, ...feet];
+  async function setSkin(id){
+    if(!id || id===skinWant) return;
+    skinWant = id;
+    const token = ++skinToken;
+    try{
+      const inst = await instantiateSkin(id);
+      if(token!==skinToken) return;            // inzwischen anderer Skin gewählt
+      if(skin) root.remove(skin.holder);
+      skin = inst;
+      skin.holder.position.y = 0.0;
+      root.add(skin.holder);
+      beanParts.forEach(o=>o.visible=false);
+      shadow.scale.setScalar(1.1); shadow.position.y = 0.01;
+      if(state.target>0) skin.play('Winken', { once:true });
+    }catch(e){ console.warn('Skin konnte nicht geladen werden:', id, e); skinWant = null; }
+  }
+
   function update(t, dt){
+    if(skin) skin.mixer.update(dt);
     state.appear += (state.target - state.appear) * Math.min(1, dt*(state.target>state.appear?3.2:6));
     const s = state.target>0 ? easeOutElastic(Math.min(1,state.appear)) : state.appear;
     root.scale.setScalar(Math.max(0.001, s));
@@ -83,9 +105,13 @@ export function createCharacter(color){
   }
   return {
     root, update,
-    show(){ state.target=1; state.appear=0; state.wave=2.2; },
+    show(){ state.target=1; state.appear=0; state.wave=2.2; skin?.play('Winken', { once:true }); },
     hide(){ state.target=0; },
-    wave(){ state.wave=2.2; },
+    wave(){ state.wave=2.2; skin?.play('Winken', { once:true }); },
+    cheer(){ state.wave=2.2; skin?.play('Jubeln', { once:true }); },
+    dance(){ skin?.play('Tanzen', { once:true }); },
+    setSkin,
+    get skinId(){ return skinWant; },
     get visible(){ return state.target>0; }
   };
 }

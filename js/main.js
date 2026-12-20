@@ -9,12 +9,14 @@ import { buildCity, HORIZON } from './city.js';
 import { buildHall, PAD_POS } from './hall.js';
 import { createCharacter } from './characters.js';
 import { Party, MAX_PLAYERS, COLORS, cleanCode } from './net.js';
+import { SKINS, SKIN_IDS, skinName, thumbUrl, loadSkin } from './skins.js';
+import { Music } from './music.js';
 
 const $ = id => document.getElementById(id);
 const PLAYERS = COLORS.map(color=>({ color }));
 
 // ---------- Einstellungen ----------
-const settings = { quality:'high', reflect:true, bloom:true, parallax:true, fps:false };
+const settings = { quality:'high', reflect:true, bloom:true, parallax:true, fps:false, music:true, volume:60 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('skynest-settings')||'{}')); } catch(e){}
 const saveSettings = ()=>{ try{ localStorage.setItem('skynest-settings', JSON.stringify(settings)); }catch(e){} };
 
@@ -68,7 +70,7 @@ const sanitize = new ShaderPass({
       gl_FragColor=vec4(clamp(c.rgb,0.,40.),c.a); }`
 });
 composer.addPass(sanitize);
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.45, 1.05);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.3, 0.4, 1.2);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const vignette = new ShaderPass({
@@ -93,6 +95,10 @@ function applySettings(){
   $('setBloom').checked = settings.bloom;
   $('setParallax').checked = settings.parallax;
   $('setFps').checked = settings.fps;
+  $('setMusic').checked = settings.music;
+  $('setVolume').value = settings.volume;
+  music.setVolume(settings.volume/100);
+  music.enabled = settings.music;
   resize();
 }
 function resize(){
@@ -108,6 +114,11 @@ let nPlayers = 0;          // Anzahl belegter Plätze
 let members = [];          // [{id,name,color,slot,bot,isMe,host}] – nach Slot sortiert
 let partyInfo = { code:null, isHost:true, online:false };
 const hot = self.claude?.hot;
+const music = new Music();
+let mySkin = null;
+try { mySkin = localStorage.getItem('skynest-skin'); } catch(e){}
+if(!SKIN_IDS.has(mySkin)) mySkin = SKINS[(Math.random()*SKINS.length)|0].id;
+loadSkin(mySkin).catch(()=>{});   // schon mal vorladen
 let myName = 'Spieler';
 try { myName = localStorage.getItem('skynest-name') || ('Spieler' + (100+Math.floor(Math.random()*900))); } catch(e){ myName = 'Spieler' + (100+Math.floor(Math.random()*900)); }
 
@@ -125,6 +136,7 @@ function applyMembers(list){
     if(!m && chars[i].visible) chars[i].hide();
     H.pads[i].occupied = !!m;
     H.pads[i].color.set(COLORS[i]);
+    if(m) chars[i].setSkin(m.skin);
   }
   renderParty();
 }
@@ -158,9 +170,10 @@ const party = new Party({
   onHostLost: ()=>{ createOwnParty(); },
 });
 
+window.__party = party;   // zum Debuggen in der Konsole
 async function createOwnParty(){
   $('netStatus').textContent = 'Party wird erstellt …';
-  const code = await party.host(myName);
+  const code = await party.host(myName, mySkin);
   if(code){
     $('netStatus').textContent = 'Schick Freunden den Link oder den Code.';
     try{ history.replaceState(null,'', location.pathname + '?party=' + code + keepPeerhost()); }catch(e){}
@@ -170,7 +183,7 @@ function keepPeerhost(){ const ph = new URLSearchParams(location.search).get('pe
 async function joinParty(code){
   $('netStatus').textContent = 'Verbinde mit Party ' + code + ' …';
   try{
-    await party.join(code, myName);
+    await party.join(code, myName, mySkin);
     $('netStatus').textContent = 'Du bist in der Party von jemand anderem.';
     try{ history.replaceState(null,'', location.pathname + '?party=' + code + keepPeerhost()); }catch(e){}
     return true;
@@ -223,6 +236,7 @@ let joinedOnce = false;
 function enterLobby(){
   if(mode!=='title') return;
   mode = 'lobby';
+  music.start();
   $('title').classList.add('leave');
   setTimeout(()=>{ $('title').classList.add('hidden'); $('title').classList.remove('leave'); $('hud').classList.remove('hidden'); }, 700);
   introT = 0;
@@ -237,6 +251,7 @@ function enterLobby(){
 }
 function toTitle(){
   closePanels();
+  setTab('lobby');
   mode = 'title';
   $('hud').classList.add('hidden');
   $('title').classList.remove('hidden');
@@ -261,6 +276,43 @@ document.querySelectorAll('.panel').forEach(p=>{
   p.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click', closePanels));
 });
 $('btnMenu').addEventListener('click', ()=>showPanel('panelMenu'));
+
+// ---------- Skins-Tab ----------
+let tab = 'lobby';
+function mySlot(){ return members.find(m=>m.isMe)?.slot ?? 0; }
+function setTab(t){
+  tab = t;
+  $('tabLobby').setAttribute('aria-selected', t==='lobby');
+  $('tabSkins').setAttribute('aria-selected', t==='skins');
+  $('skinPanel').classList.toggle('hidden', t!=='skins');
+  $('hud').classList.toggle('skin-mode', t==='skins');
+  if(t==='skins') renderSkins();
+}
+function renderSkins(){
+  const grid = $('skinGrid');
+  if(!grid.children.length){
+    SKINS.forEach(sk=>{
+      const b = document.createElement('button');
+      b.dataset.skin = sk.id;
+      const img = document.createElement('img'); img.src = thumbUrl(sk.id); img.alt = ''; img.loading = 'lazy';
+      const sp = document.createElement('span'); sp.textContent = sk.name;
+      b.append(img, sp);
+      b.addEventListener('click', ()=>chooseSkin(sk.id));
+      grid.append(b);
+    });
+  }
+  grid.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.skin===mySkin));
+  $('skinCurrent').textContent = skinName(mySkin);
+}
+function chooseSkin(id){
+  if(!SKIN_IDS.has(id)) return;
+  mySkin = id;
+  try{ localStorage.setItem('skynest-skin', id); }catch(e){}
+  party.setSkin(id);
+  renderSkins();
+}
+$('tabLobby').addEventListener('click', ()=>setTab('lobby'));
+$('tabSkins').addEventListener('click', ()=>setTab('skins'));
 $('btnSettings').addEventListener('click', ()=>showPanel('panelSettings'));
 $('btnToTitle').addEventListener('click', toTitle);
 $('btnHelp').addEventListener('click', ()=>$('helpText').classList.toggle('hidden'));
@@ -291,6 +343,8 @@ $('joinForm').addEventListener('submit', async e=>{
 });
 $('btnNewParty').addEventListener('click', ()=>{ saveName(); closePanels(); createOwnParty(); });
 $('setQuality').addEventListener('change', e=>{ settings.quality=e.target.value; saveSettings(); applySettings(); });
+$('setMusic').addEventListener('change', e=>{ settings.music=e.target.checked; saveSettings(); music.setEnabled(settings.music); });
+$('setVolume').addEventListener('input', e=>{ settings.volume=+e.target.value; saveSettings(); music.setVolume(settings.volume/100); });
 [['setReflect','reflect'],['setBloom','bloom'],['setParallax','parallax'],['setFps','fps']].forEach(([id,k])=>
   $(id).addEventListener('change', e=>{ settings[k]=e.target.checked; saveSettings(); applySettings(); }));
 
@@ -315,7 +369,7 @@ function runCountdown(){
     }
     span.textContent = n; span.style.animation='none'; void span.offsetWidth; span.style.animation='';
     H.pads.forEach((p,i)=>{ if(p.occupied) p.flash = 0.8; });
-    chars.forEach(c=>c.visible && c.wave());
+    chars.forEach(c=>c.visible && (n===1 ? c.cheer() : c.wave()));
     n--; setTimeout(tick, 900);
   };
   tick();
@@ -336,7 +390,13 @@ function frame(){
     wantPos.set(Math.sin(t*0.08)*2.2, 2.4 + Math.sin(t*0.13)*0.3, 3.5);
     wantLook.set(Math.sin(t*0.05)*40, 10, -80);
   } else {
-    lobbyFraming(visiblePads());
+    if(tab==='skins'){
+      const p = PAD_POS[mySlot()];
+      const side = innerWidth>700 ? 0.9 : 0;
+      wantLook.set(p.x + side, 1.15 - (innerWidth>700?0:0.6), p.z);
+      wantPos.set(p.x + side*0.35, 1.9, p.z + 5.2);
+      wantFov = 38;
+    } else lobbyFraming(visiblePads());
     if(settings.parallax){ wantPos.x += mouse.x*0.6; wantPos.y += -mouse.y*0.3; }
     introT += dt;
   }

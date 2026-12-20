@@ -28,8 +28,8 @@ function makeSky(){
         c = mix(c, top, smoothstep(0.28,0.85,h));
         c = mix(c, vec3(0.55,0.35,0.55), smoothstep(0.0,-0.25,h));
         float s = max(dot(vDir,uSun),0.);
-        c += vec3(1.0,0.55,0.30)*pow(s,8.)*0.55 + vec3(1.0,0.8,0.55)*pow(s,60.)*0.9;
-        c += vec3(1.3,1.1,0.85)*smoothstep(0.9975,0.9985,s)*1.6;   // Sonnenscheibe
+        c += vec3(1.0,0.55,0.30)*pow(s,8.)*0.28 + vec3(1.0,0.8,0.55)*pow(s,60.)*0.35;
+        c += vec3(1.1,0.9,0.7)*smoothstep(0.9975,0.9985,s)*0.6;   // Sonnenscheibe
         // Sterne oben
         vec2 g = floor(vec2(atan(vDir.z,vDir.x)*180., h*180.));
         float st = step(0.996,hash(g)) * smoothstep(0.35,0.7,h);
