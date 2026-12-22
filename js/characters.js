@@ -110,6 +110,8 @@ export function createCharacter(color){
     wave(){ state.wave=2.2; skin?.play('Winken', { once:true }); },
     cheer(){ state.wave=2.2; skin?.play('Jubeln', { once:true }); },
     dance(){ skin?.play('Tanzen', { once:true }); },
+    /** Laufen an/aus (für Minispiele). speed>1 spielt die Animation schneller. */
+    run(on, speed=1){ if(!skin) return; skin.play(on ? 'Laufen' : 'Stehen', { fade:0.15 }); skin.mixer.timeScale = on ? speed : 1; },
     setSkin,
     get skinId(){ return skinWant; },
     get visible(){ return state.target>0; }

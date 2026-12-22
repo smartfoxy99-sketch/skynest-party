@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Lava Run – Skynest Party</title>
+<meta name="claude:search" content="A 3D party minigame in the browser: climb from platform to platform inside a volcano while the lava rises faster and faster. Up to eight players with bots, keyboard or touch.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Rubik:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+</script>
+<style>
+  #setup{position:fixed;inset:0;display:grid;place-items:safe center;overflow:auto;padding:12px 0;z-index:30;background:radial-gradient(circle at 50% 40%,rgba(38,32,90,.55),rgba(10,13,31,.85))}
+  #setup .card{width:min(94vw,460px);background:rgba(16,22,48,.92);border:1px solid var(--line);border-radius:24px;padding:22px 22px 18px;backdrop-filter:blur(10px)}
+  #setup h1{margin:0;font-family:Unbounded,sans-serif;font-weight:900;font-size:clamp(26px,6vw,36px);
+    background:linear-gradient(180deg,#ffe066,#ff8a3d 55%,#ff5fa2);-webkit-background-clip:text;background-clip:text;color:transparent}
+  #setup p{color:var(--dim);margin:6px 0 16px;font-size:14px}
+  #setup .row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0}
+  #setup .row b{font-size:14px}
+  #setup .seg{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+  #setup .seg button{min-width:38px;min-height:38px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);font-weight:600}
+  #setup .seg button[aria-pressed="true"]{background:var(--accent);color:#231300;border-color:transparent}
+  #setup .skinrow{margin-top:8px}
+  #setup .skins{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:5px;margin-top:6px}
+  #setup .skins button{min-height:36px;padding:4px 6px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:#fff;font:inherit;font-weight:600;font-size:13px;cursor:pointer}
+  #setup .skins button:hover{background:rgba(255,255,255,.16)}
+  #setup .skins button[aria-pressed="true"]{background:var(--accent);color:#231300;border-color:transparent}
+  #setup select{font:inherit;color:#fff;background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  #setup .go{width:100%;margin-top:14px;min-height:52px;border:0;border-radius:16px;font-family:Unbounded,sans-serif;font-weight:700;font-size:17px;
+    background:linear-gradient(180deg,#ffd23f,#ff8a3d);color:#2a1300}
+  #setup small{display:block;margin-top:10px;color:var(--dim);font-size:12px;text-align:center}
+  #back{position:fixed;top:14px;left:14px;z-index:25}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="loader"><div class="spin"></div><p>Arena wird geladen …</p></div>
+
+<section id="setup" class="hidden">
+  <form class="card" id="setupForm">
+    <h1>Lava Run</h1>
+    <p>Minispiel · Alle gegen alle. Die Lava im Krater steigt. Spring von Plattform zu Plattform nach oben, es kommt immer eine neue dazu, und alles wird immer schneller. Drei Runden: Wer länger durchhält, bekommt mehr Punkte.</p>
+    <div class="row"><b>Spieler insgesamt</b><div class="seg" id="segCount"></div></div>
+    <div class="row"><b>Menschen an diesem Gerät</b><div class="seg" id="segHumans"></div></div>
+    <div class="row"><b>Schwierigkeit</b><div class="seg" id="segDiff"></div></div>
+    <div class="skinrow"><b>Dein Skin</b><div class="skins" id="skinGrid"></div></div>
+    <button class="go" type="submit">Los geht’s!</button>
+    <small>Spieler 1: WASD laufen, Leertaste springen, in der Luft nochmal Leertaste = Düse, Maus = umschauen, Mausrad = Zoom bis Ego · Spieler 2: Pfeiltasten, Enter · Handy: Joystick + Knopf</small>
+  </form>
+</section>
+<button class="round hidden" id="back" aria-label="Zurück zum Menü">
+  <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+</button>
+
+<script type="module" src="js/lavarun.js"></script>
+</body>
+</html>
