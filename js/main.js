@@ -13,6 +13,7 @@ import { SKINS, SKIN_IDS, skinName, thumbUrl, loadSkin } from './skins.js';
 import { Music } from './music.js';
 import { Game } from './game.js';
 import { RULE_DEFS, defaultRules, cleanRules } from './rules.js';
+import { MINISPIELE, minispiel, MinispielStarter } from './minigames/index.js';
 
 const $ = id => document.getElementById(id);
 const PLAYERS = COLORS.map(color=>({ color }));
@@ -113,12 +114,13 @@ function resize(){
 addEventListener('resize', resize);
 
 // ---------- Spielzustand ----------
-let mode = 'title';        // title | lobby | board
+let mode = 'title';        // title | lobby | board | minispiel
 let nPlayers = 0;          // Anzahl belegter Plätze
 let members = [];          // [{id,name,color,slot,bot,isMe,host}] – nach Slot sortiert
 let partyInfo = { code:null, isHost:true, online:false };
 const hot = self.claude?.hot;
 const music = new Music();
+const starter = new MinispielStarter({ renderer, getVolume:()=>settings.volume/100 });
 let mySkin = null;
 try { mySkin = localStorage.getItem('skynest-skin'); } catch(e){}
 if(!SKIN_IDS.has(mySkin)) mySkin = SKINS[(Math.random()*SKINS.length)|0].id;
@@ -168,8 +170,8 @@ function renderParty(){
 
 const party = new Party({
   onState: (list, info)=>{ partyInfo = info; applyMembers(list); },
-  onStart: rules=>runCountdown(cleanRules(rules)),
-  onLobby: ()=>leaveBoard(),
+  onStart: rules=>{ if(mode==='minispiel') verlasseMinispiel('lobby'); runCountdown(cleanRules(rules)); },
+  onLobby: ()=>{ if(mode==='minispiel') verlasseMinispiel('lobby'); else leaveBoard(); },
   onStatus: msg=>{ $('netStatus').textContent = msg; },
   onError: msg=>toast(msg),
   onHostLost: ()=>{ createOwnParty(); },
@@ -267,6 +269,7 @@ function toTitle(){
 addEventListener('keydown', e=>{
   if(mode==='title'){ if(!$('loader').classList.contains('fade')) return; e.preventDefault(); enterLobby(); return; }
   if(e.target.closest?.('input,select,textarea')) return;
+  if(mode==='minispiel'){ if(e.key==='Escape') openPanel ? closePanels() : zeigeMinispielMenue(); return; }
   if(mode==='board'){ if(e.key==='Escape'){ if(openPanel) closePanels(); else if(game.mode==='intro') game.skip(); else showPanel('panelBoardMenu'); } return; }
   if(e.key==='Escape'){ if(openPanel) closePanels(); else showPanel('panelMenu'); }
   else if((e.key==='Enter'||e.key===' ') && !openPanel && document.activeElement===document.body){ e.preventDefault(); startGame(); }
@@ -276,7 +279,7 @@ $('title').addEventListener('pointerdown', ()=>enterLobby());
 // Panels
 let openPanel = null;
 function showPanel(id){ closePanels(); openPanel=id; $(id).classList.remove('hidden'); $(id).querySelector('button,select')?.focus(); }
-function closePanels(){ document.querySelectorAll('.panel').forEach(p=>p.classList.add('hidden')); openPanel=null; }
+function closePanels(){ document.querySelectorAll('.panel').forEach(p=>p.classList.add('hidden')); openPanel=null; if(starter.pause) starter.pausiere(false); }
 document.querySelectorAll('.panel').forEach(p=>{
   p.addEventListener('pointerdown', e=>{ if(e.target===p) closePanels(); });
   p.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click', closePanels));
@@ -416,6 +419,7 @@ function fade(on, busy){ $('fade').classList.toggle('on', on); $('fade').classLi
 function enterBoard(r){
   if(mode!=='lobby') return;
   closePanels(); setTab('lobby');
+  $('fadeText').textContent = 'Spielbrett wird aufgebaut …';
   fade(true, !game.board);
   setTimeout(()=>{
     try{ game.prepare(); }
@@ -453,6 +457,104 @@ $('btnBoardMenu').addEventListener('click', ()=>{
   showPanel('panelBoardMenu');
 });
 $('btnBackLobby').addEventListener('click', ()=>{ if(partyInfo.isHost) party.backToLobby(); else leaveBoard(); });
+
+// ---------- Minispiele ----------
+// Vom Spielbrett aus (z. B. wenn jemand auf einem Ereignisfeld landet):
+//   const ranking = await spieleMinispiel('kartoffel', { nochmal:false });   // [{ id, name, place, … }] oder null bei Abbruch
+// Noch nicht online: Jeder spielt für sich, die anderen Menschen der Party werden hier von Bots gesteuert.
+let mgLauf = null;           // { zurueck:'lobby'|'board', ergebnis, fertig }
+const STANDARD = { exposure:renderer.toneMappingExposure, bloom:bloom.strength };
+function minispielSpieler(def){
+  const me = members.find(m=>m.isMe) || members[0];
+  const list = members.slice(0, def.max).map(m=>({ id:m.id, name:m.name, color:m.color, skin:m.skin, bot:m!==me, human:m===me ? 0 : null }));
+  // Allein in der Party? Dann mit Bots auf vier auffüllen
+  if(list.length < def.min){
+    const farben = COLORS.filter(c=>!list.some(p=>p.color===c)), skins = SKINS.filter(s=>!list.some(p=>p.skin===s.id)).sort(()=>Math.random()-0.5);
+    ['Eulenmann','Pixelbär','Zappy'].forEach((name,i)=>list.push({ id:'mg-bot-'+i, name, color:farben[i], skin:skins[i].id, bot:true, human:null }));
+  }
+  return list;
+}
+async function spieleMinispiel(id, { nochmal=true }={}){
+  const def = minispiel(id);
+  if(!def || mgLauf || counting || !(mode==='lobby' || (mode==='board' && game.mode==='free'))) return null;
+  const lauf = mgLauf = { zurueck:mode, ergebnis:null };
+  const fertig = new Promise(r=>lauf.fertig = r);
+  closePanels(); setTab('lobby');
+  $('fadeText').textContent = def.name + ' wird geladen …';
+  fade(true, true);
+  const alt = mode; mode = 'minispiel';
+  music.duck(0);
+  await new Promise(r=>setTimeout(r, 750));
+  try{ if(mgLauf===lauf) await starter.lade(id); }
+  catch(err){
+    console.error(err);
+    if(mgLauf===lauf){ mgLauf = null; mode = alt; starter.weg(); music.duck(1); fade(false); toast('Das Minispiel konnte nicht geladen werden.'); if(alt==='lobby') applyMembers(members); }
+    lauf.fertig(null); return fertig;
+  }
+  if(mgLauf!==lauf){ if(!mgLauf) starter.weg(); return fertig; }      // inzwischen abgebrochen (z. B. Host startet das Brettspiel)
+  $('hud').classList.add('hidden'); $('boardHud').classList.add('hidden');
+  tags.forEach(el=>el.style.opacity=0);
+  renderPass.scene = starter.scene; renderer.toneMappingExposure = 0.95; bloom.strength = starter.glow;
+  const players = minispielSpieler(def);
+  const los = ()=>starter.start({
+    players, difficulty:(lauf.zurueck==='board' ? game.rules : rules).difficulty,
+    onFinish:r=>{ lauf.ergebnis = r; },
+    onAgain:nochmal ? los : undefined,
+    onExit:()=>verlasseMinispiel(),
+  });
+  los();
+  try{ renderer.compile(starter.scene, camera); }catch(e){}
+  $('btnMinispielMenue').classList.remove('hidden');
+  setTimeout(()=>fade(false), 150);
+  return fertig;
+}
+window.__minispiel = spieleMinispiel; window.__starter = starter;   // zum Testen in der Konsole
+/** Zurück dorthin, wo das Minispiel gestartet wurde (oder nach ziel) */
+function verlasseMinispiel(ziel){
+  const lauf = mgLauf; if(!lauf) return;
+  mgLauf = null; ziel ||= lauf.zurueck;
+  closePanels();
+  starter.weg();
+  $('btnMinispielMenue').classList.add('hidden');
+  renderer.toneMappingExposure = STANDARD.exposure; bloom.strength = STANDARD.bloom;
+  music.duck(1); fade(false);
+  if(ziel==='board'){ mode = 'board'; renderPass.scene = game.scene; $('boardHud').classList.remove('hidden'); }
+  else {
+    if(lauf.zurueck==='board') game.stop();
+    mode = 'lobby'; renderPass.scene = scene; introT = 0;
+    $('hud').classList.remove('hidden'); applyMembers(members);
+  }
+  lauf.fertig(lauf.ergebnis);
+}
+function zeigeMinispielMenue(){ if(!starter.spiel) return; showPanel('panelMinispielMenue'); starter.pausiere(true); }
+// In der Pause bekommen die Spiele keine Tasten, und Klicks ins Menü sind keine Klicks ins Spiel
+addEventListener('keydown', e=>{ if(starter.pause && e.key!=='Escape') e.stopImmediatePropagation(); }, true);
+['mousedown','mousemove','mouseup','wheel','contextmenu'].forEach(ev=>$('panelMinispielMenue').addEventListener(ev, e=>e.stopPropagation()));
+
+function zeigeMinispiele(){
+  const grid = $('minispielGrid');
+  if(!grid.children.length) MINISPIELE.forEach(m=>{
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.spiel = m.id;
+    const img = document.createElement('img'); img.src = `bilder/minispiele/${m.id}.webp`; img.alt = '';
+    const n = document.createElement('b'); n.textContent = m.name;
+    const t = document.createElement('span'); t.textContent = m.text;
+    b.append(img, n, t); b.addEventListener('click', ()=>spieleMinispiel(m.id)); grid.append(b);
+  });
+  const andere = members.filter(m=>!m.bot && !m.isMe).length, allein = members.length<2;
+  $('minispielHinweis').textContent = andere ? 'Noch nicht online: Du spielst nur auf deinem Gerät, deine Freunde werden dabei von Bots gesteuert.'
+    : allein ? 'Du bist allein in der Party, deshalb spielen drei Bots mit.' : 'Es spielen alle aus deiner Party mit.';
+  showPanel('panelMinispiele');
+  grid.scrollTop = 0; blendeMinispiele();
+}
+// Unten ausblenden, solange noch Spiele folgen
+function blendeMinispiele(){ const g = $('minispielGrid'); g.classList.toggle('mehr', g.scrollTop + g.clientHeight < g.scrollHeight - 8); }
+$('minispielGrid').addEventListener('scroll', blendeMinispiele, { passive:true });
+addEventListener('resize', blendeMinispiele);
+$('btnMinispiele').addEventListener('click', zeigeMinispiele);
+$('btnBrettMinispiele').addEventListener('click', zeigeMinispiele);
+$('btnMinispielMenue').addEventListener('click', zeigeMinispielMenue);
+$('btnMinispielEnde').addEventListener('click', ()=>verlasseMinispiel());
+
 let toastTimer;
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.add('hidden'), 3800); }
 
@@ -462,6 +564,14 @@ let fpsAcc=0, fpsN=0;
 const v3 = new THREE.Vector3();
 function frame(){
   const now = performance.now(); const dt = Math.min((now-last)/1000, 0.05); last = now; t += dt;
+  if(mode==='minispiel' && starter.spiel?.active){
+    starter.update(dt, camera);
+    composer.render(dt);
+    if(settings.fps){ fpsAcc+=dt; fpsN++; if(fpsAcc>0.5){ $('fps').textContent = Math.round(fpsN/fpsAcc)+' FPS'; fpsAcc=0; fpsN=0; } }
+    requestAnimationFrame(frame);
+    return;
+  }
+  if(mode==='minispiel'){ requestAnimationFrame(frame); return; }   // lädt noch, Bild ist schwarz überblendet
   if(mode==='board'){
     game.update(t, dt, camera);
     composer.render(dt);

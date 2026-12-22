@@ -21,6 +21,9 @@ Die Seite muss über einen kleinen Webserver laufen (ES-Module gehen nicht per D
 - `js/rules.js` – Spielregeln vor dem Start (Runden, Würfel, Schwierigkeit, Modus, Startmünzen …)
 - `js/board.js` – das Spielbrett: Glaskuppel in der Stadt, Insel mit 4 Gebieten, Flüsse, Brücken, Drehscheibe, Felder, Startplätze
 - `js/game.js` – Intro-Kamerafahrt mit Sprecher, Spieler erscheinen an den Startplätzen, Kamera zum Umsehen
+- `js/minigames/index.js` – Liste aller Minispiele (`MINISPIELE`) und der Starter, der sie lädt und wieder aufräumt
+- `js/minigames/*.js` – die elf Minispiele, dazu `common.js` (Intro, Podest), `musik.js` (Begleitmusik), `tafel.js` (Punktestand), `neu.js`, `menu.js`, `kamera.js`
+- `bilder/minispiele/` – Vorschaubilder für die Auswahl
 - `audio/intro/` – Sprecher-Zeilen fürs Intro (ElevenLabs, Stimme „Charlie“, Modell multilingual v2)
 - `skins/` – die 16 Neustadt-Figuren als GLB, `skins/thumbs/` die Vorschaubilder für den Skins-Tab
 
@@ -49,4 +52,30 @@ Beliebige Taste/Klick: vom Titel in die Lobby · Esc: Menü · Enter/Leertaste: 
 4. Spieler 1–4 starten je in einem Gebiet, Spieler 5–8 auf dem zweiten Platz daneben (also 2 pro Gebiet).
 5. Danach geht es vorerst nicht weiter: Kamera mit Maus/Finger drehen, Mausrad zoomt, „Ganzes Brett“ / „Meine Figur“. Esc überspringt das Intro bzw. öffnet das Spielmenü.
 
-Die blauen Felder sind noch neutrale Platzhalter; Ereignisfelder, Würfeln und Minispiele folgen.
+Die blauen Felder sind noch neutrale Platzhalter; Ereignisfelder und Würfeln folgen. Die Minispiele sind schon drin, aber noch keinem Feld zugewiesen.
+
+## Minispiele
+Alle elf laufen im Hauptspiel: Hot Potato (`kartoffel`), Reise nach Jerusalem (`jerusalem`), Glass Bridge (`glasbruecke`), Red Light, Green Light (`rotlicht`), Bike Cut (`bikeline`), Guess the Ball (`huetchen`), Buzzer Shot (`buzzershot`), Ice Punch (`eisscholle`), Lava Run (`lavarun`), Treppenlauf (`treppenlauf`), Sniper Run (`sniperrun`).
+
+- Zum Ausprobieren: Tab „Minispiele“ in der Lobby oder Knopf „Minispiele“ auf dem Spielbrett. Pause oben links oder Esc.
+- Im Hauptspiel gibt es vor einem Minispiel keine Auswahl mehr: Skin, Spieler und Schwierigkeit kommen aus Lobby und Spielregeln. Die Auswahl (Skin, Spieleranzahl …) steht nur auf den Testseiten.
+- Allein in der Party spielen drei Bots mit.
+- **Noch nicht online:** Ein Minispiel läuft nur auf dem Gerät, das es startet. Andere Menschen in der Party übernimmt dort ein Bot.
+
+### Einem Feld zuweisen
+In `js/main.js` gibt es dafür eine Funktion:
+
+    const ranking = await spieleMinispiel('eisscholle', { nochmal:false });
+    // ranking: [{ id, name, place, … }], Platz 1 zuerst. null = abgebrochen.
+
+`nochmal:false` nimmt den Knopf „Nochmal“ weg. Danach geht es automatisch aufs Brett zurück. In der Browser-Konsole geht dasselbe mit `__minispiel('eisscholle')`.
+Die Kennungen: `kartoffel`, `jerusalem`, `glasbruecke`, `rotlicht`, `bikeline`, `huetchen`, `buzzershot`, `eisscholle`, `lavarun`, `treppenlauf`, `sniperrun`.
+Die Münzen auf dem Podest sind nur Anzeige. Gutschreiben muss sie später der Aufrufer anhand der Rangliste.
+
+### Neues Minispiel hinzufügen
+1. Datei nach `js/minigames/` legen. Klasse mit `scene`, `start({ players, difficulty, onFinish, onAgain, onExit })`, `update(dt, camera)`, `stop()`.
+2. Beim Podest `again:this.onAgain ? 'Nochmal' : ''` übergeben, sonst steht „Nochmal“ auch auf dem Brett.
+3. In `MINISPIELE` (`js/minigames/index.js`) eintragen und ein Bild `bilder/minispiele/<id>.webp` (480×270) dazulegen.
+4. Sind die Figuren schwarz: Kulisse unter `ausblenden` eintragen (siehe Bike Cut).
+
+Wird ein Minispiel überarbeitet, reicht es, seine Datei zu ersetzen (Punkt 2 beachten). Die Testseiten (`minispiel.html`, `reise.html`, `bruecke.html`, `rotlicht.html`, `bikeline.html`, `huetchen.html`, `buzzer.html`, `eisscholle.html`, `lavarun.html`, `treppenlauf.html`, `sniperrun.html`) starten ein Spiel einzeln.

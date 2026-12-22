@@ -37,13 +37,14 @@
         <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
       <button class="round" id="btnSettings" aria-label="Einstellungen">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>
+        <svg viewBox="0 0 24 24" style="stroke-linejoin:round"><path d="M10.03 4.87L10.31 2.14L13.69 2.14L13.97 4.87L15.65 5.56L17.77 3.83L20.17 6.23L18.44 8.35L19.13 10.03L21.86 10.31L21.86 13.69L19.13 13.97L18.44 15.65L20.17 17.77L17.77 20.17L15.65 18.44L13.97 19.13L13.69 21.86L10.31 21.86L10.03 19.13L8.35 18.44L6.23 20.17L3.83 17.77L5.56 15.65L4.87 13.97L2.14 13.69L2.14 10.31L4.87 10.03L5.56 8.35L3.83 6.23L6.23 3.83L8.35 5.56Z"/><circle cx="12" cy="12" r="3.1"/></svg>
       </button>
       <div class="brand">Skynest Party</div>
     </div>
     <nav class="tabs" role="tablist">
       <button role="tab" id="tabLobby" aria-selected="true">Lobby</button>
       <button role="tab" id="tabSkins" aria-selected="false">Skins</button>
+      <button id="btnMinispiele" aria-haspopup="dialog">Minispiele</button>
     </nav>
     <div class="party">
       <div class="party-head"><span>Party</span><b id="count">1/8</b></div>
@@ -149,10 +150,11 @@
   <div id="boardMsg" class="hidden">
     <p class="kicker">Alle stehen bereit</p>
     <h3>Du startest im <span id="boardMsgArea"></span></h3>
-    <p class="hint">Würfeln, Ereignisfelder und Minispiele bauen wir als Nächstes. Ziehen zum Drehen, Mausrad zum Zoomen.</p>
+    <p class="hint">Würfeln und Ereignisfelder bauen wir als Nächstes. Die Minispiele kannst du schon spielen. Ziehen zum Drehen, Mausrad zum Zoomen.</p>
     <div class="msg-btns">
       <button id="btnView">Ganzes Brett</button>
       <button id="btnReplay">Intro nochmal</button>
+      <button id="btnBrettMinispiele">Minispiele</button>
     </div>
   </div>
   <button id="btnSkip" class="skip">Überspringen ›</button>
@@ -167,7 +169,27 @@
   </div>
 </div>
 
-<div id="fade"><p>Spielbrett wird aufgebaut …</p></div>
+<!-- Minispiele -->
+<div id="panelMinispiele" class="panel hidden" role="dialog" aria-label="Minispiele">
+  <div class="card breit">
+    <h2>Minispiele</h2>
+    <p id="minispielHinweis" class="hint"></p>
+    <div id="minispielGrid" class="mini-grid"></div>
+    <button data-close>Schließen</button>
+  </div>
+</div>
+<button id="btnMinispielMenue" class="round hidden" aria-label="Pause">
+  <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>
+</button>
+<div id="panelMinispielMenue" class="panel hidden" role="dialog" aria-label="Pause">
+  <div class="card">
+    <h2>Pause</h2>
+    <button data-close>Weiterspielen</button>
+    <button id="btnMinispielEnde">Minispiel beenden</button>
+  </div>
+</div>
+
+<div id="fade"><p id="fadeText">Spielbrett wird aufgebaut …</p></div>
 <div id="countdown" class="hidden"><span></span></div>
 <div id="toast" class="hidden"></div>
 <div id="fps" class="hidden"></div>

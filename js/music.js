@@ -4,6 +4,7 @@
 const BPM = 118;
 const STEP = 60 / BPM / 4;           // 16tel
 const BAR = 16;
+const LAUT = 0.06;                   // Gesamtlautstärke, etwa so laut wie die Minispielmusik. Jan fand 0.55 und 0.3 zu laut (22.12.2026)
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 
 // Akkorde: [Grundton (MIDI), Terz-Typ] je Takt
@@ -88,7 +89,7 @@ export class Music {
   /** Musik leiser machen, z. B. wenn der Sprecher redet (1 = normal). */
   duck(f){ this.duckF = f; if(this.playing) this._fade(this.volume*f, 0.8); }
   setEnabled(on){ this.enabled = on; on ? this.start() : this.stop(); }
-  _fade(v, t){ if(!this.ctx) return; const g=this.master.gain, now=this.ctx.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(v*0.55, now+t); }
+  _fade(v, t){ if(!this.ctx) return; const g=this.master.gain, now=this.ctx.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(v*LAUT, now+t); }
 
   _schedule(){
     const ctx = this.ctx;

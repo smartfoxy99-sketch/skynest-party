@@ -211,3 +211,23 @@ input[type=range]{width:140px;accent-color:var(--accent)}
   #boardHud .party{display:none}
   #hudRules{display:none}
 }
+
+/* ---------- Minispiele ---------- */
+.card.breit{width:min(860px,94vw)}
+/* Zwei Reihen sind zu sehen, die dritte schaut unten heraus; der Rest kommt beim Scrollen */
+.mini-grid{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:max-content;gap:14px;max-height:min(530px,calc(92vh - 190px));overflow-y:auto;overscroll-behavior:contain;padding:4px 12px 4px 4px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.35) transparent}
+.mini-grid.mehr{-webkit-mask-image:linear-gradient(#000 calc(100% - 56px),transparent);mask-image:linear-gradient(#000 calc(100% - 56px),transparent)}
+.card .mini-grid button{display:grid;align-content:start;gap:4px;padding:8px 8px 12px;text-align:left;border-radius:18px;border:2px solid transparent;background:linear-gradient(180deg,#26306a,#18204a);transition:transform .12s,border-color .12s}
+.card .mini-grid button:hover{transform:translateY(-3px);border-color:var(--accent);background:linear-gradient(180deg,#2d3980,#1c2656)}
+.mini-grid img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;background:#1d2552}
+.mini-grid b{font-family:Unbounded,sans-serif;font-size:15px;padding:4px 4px 0}
+.mini-grid span{font-size:13px;font-weight:400;line-height:1.35;color:var(--dim);padding:0 4px}
+/* über den Titelbildschirmen der Minispiele (z-index 40) */
+#btnMinispielMenue{position:fixed;left:14px;top:14px;z-index:42}
+#panelMinispielMenue{z-index:45}
+#fade{z-index:46}
+#toast{z-index:47}
+@media (max-width:700px){ .tabs button{padding:8px 11px} .mini-grid{grid-template-columns:1fr 1fr} .msg-btns{flex-wrap:wrap} }
+@media (max-width:700px){ body .rl-title{display:none} }   /* langer Name läge sonst unter der Ampel */
+@media (min-width:701px) and (max-width:1000px){ body .mg.tl .mg-status{top:84px} }   /* Treppenlauf: Anzeige lag über den Namen */
+@media (min-width:761px) and (max-width:1100px){ body .sr-top{width:calc(100vw - 420px)} }   /* Sniper Run: Munition lag über den Namen */
