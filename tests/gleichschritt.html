@@ -1,0 +1,82 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Gleichschritt-Test der Minispiele</title>
+<!--
+  Prüft, ob ein Minispiel online auf allen Geräten gleich bleibt. Lokalen Server starten und öffnen:
+    http://localhost:8123/tests/gleichschritt.html            alle Spiele
+    http://localhost:8123/tests/gleichschritt.html?spiel=lavarun&seed=3
+  Ein Rahmen spielt den Host mit zufälligen Eingaben von drei Menschen (einer geht mittendrin), der zweite rechnet als
+  Mitspieler nur die verschickten Takte nach, mit anderer Bildrate und Fenstergröße. Nach jedem Takt muss die Prüfsumme gleich sein.
+-->
+<style>body{font:14px system-ui;background:#111;color:#eee;padding:16px} iframe{width:480px;height:270px;border:1px solid #444} iframe+iframe{width:300px;height:420px} .ok{color:#6f6} .weg{color:#f66}</style>
+<script type="importmap">{ "imports":{ "three":"../vendor/three.module.js", "three/addons/":"../vendor/addons/" } }</script>
+<body>
+<script type="module">
+const Q = new URLSearchParams(location.search);
+const warte = ms=>new Promise(r=>setTimeout(r, ms));
+
+if(Q.has('teil')) window.laufe = teil;
+else {
+  const { MINISPIELE } = await import('../js/minigames/index.js');
+  const ids = Q.has('spiel') ? Q.get('spiel').split(',') : MINISPIELE.map(m=>m.id), seed = +(Q.get('seed') || 1);
+  window.ergebnis = [];
+  for(const id of ids){
+    const z = document.createElement('div'); z.textContent = `${id} …`; document.body.append(z);
+    const rahmen = async ()=>{ const f = document.createElement('iframe'); f.src = `?teil=1`; document.body.append(f); while(!f.contentWindow?.laufe) await warte(50); return f; };
+    const a = await rahmen(), b = await rahmen(); let r;
+    try{
+      const host = await a.contentWindow.laufe({ id, seed, host:true, ich:'h' }), gast = await b.contentWindow.laufe({ id, seed, host:false, ich:'g', pakete:host.pakete });
+      const n = host.summen.findIndex((s, i)=>s!==gast.summen[i]);
+      r = { id, ok:n<0 && JSON.stringify(host.platz)===JSON.stringify(gast.platz) && !!host.platz && !host.fehler.length && !gast.fehler.length, takte:host.summen.length, abweichungAb:n, phase:host.phasen[n], fertig:!!host.platz, platz:host.platz?.map(p=>p.id).join(' '), fehler:[...host.fehler, ...gast.fehler].slice(0, 4), diff:n<0 ? '' : diff(host.spur[n], gast.spur[n]) };
+    }catch(e){ r = { id, ok:false, fehler:[String(e.stack || e)] }; }
+    window.ergebnis.push(r); z.className = r.ok ? 'ok' : 'weg'; z.textContent = JSON.stringify(r); console.log('ERGEBNIS '+JSON.stringify(r)); a.remove(); b.remove();
+  }
+  window.fertig = true;
+}
+function diff(a, b){ if(!a || !b) return 'Länge'; const x = a.split('|'), y = b.split('|'); return x.map((v, i)=>v===y[i] ? '' : `${i}: ${v} ≠ ${y[i]}`).filter(Boolean).slice(0, 4).join(' ; '); }
+
+async function teil({ id, seed, host, ich, pakete }){
+  const [{ NetzRunde, DT }, { minispiel }, THREE, { NETZ_SPIELE }, { zufall }] = await Promise.all([import('../js/minigames/netz.js'), import('../js/minigames/index.js'), import('three'), import('../js/minigames/netz-spiele.js'), import('../js/minigames/mathe.js')]);
+  const fehler = [], alt = console.error; console.error = (...a)=>{ fehler.push(a.map(x=>x?.stack || x).join(' ').slice(0, 500)); alt(...a); };
+  const spieler = ['h','g','x','b1','b2','b3'].map((s, i)=>({ id:s, name:s.toUpperCase(), color:['#ff5a5a','#5aa0ff','#ffd23f','#7dff9a','#c58bff','#ff9a3f'][i], bot:i>2 }));
+  const aus = [], summen = [], phasen = [], spur = []; let platz = null, ende = 0;
+  const r = new NetzRunde({ id:'t', spiel:id, seed, host, ich, spieler, sende:m=>aus.push(structuredClone(m)) });
+  const g = r.baue(await minispiel(id).lade(), { getVolume:()=>0 }); await r.lade();
+  r.kamera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 1000);
+  r.starte({ difficulty:'normal', onFinish:p=>{ platz = p; }, onExit:()=>{} }); r.laeuft = true;
+  r.nachTakt = ()=>{ summen.push(r.pruefsumme()); phasen.push(g.phase); spur.push(r.zufall.zustand()+'|'+g.players.map(p=>[p.m.id, p.x, p.y, p.s, p.j, p.pos?.x, p.pos?.z, p.alive].join(',')).join('|')); };
+  const echt = zufall(seed*77+5), R = (a, b)=>a+(b-a)*echt(), bild = n=>{ if(n) r.zeige(n*DT, r.kamera); };
+  const tasten = ['KeyW','KeyA','KeyS','KeyD','Space','KeyW','KeyW','ShiftLeft'], cam = new THREE.PerspectiveCamera(50);
+  const eingabe = m=>{
+    const p = g.players.find(q=>q.m===m), k = tasten.filter(()=>echt()<0.3), e = { k, y:R(-3, 3), h:echt()<0.15 ? { x:R(-1, 1), z:R(-1, 1), active:true, an:true, dash:echt()<0.5, push:true } : { active:false }, m:{ click:echt()<0.4, klick:echt()<0.4, down:echt()<0.3, an:echt()<0.3 }, g:echt()<0.2, i:echt()<0.3 };
+    if(p?.pos){ cam.position.set(p.pos.x+R(-3, 3), R(3, 9), p.pos.z+R(-3, 3)); cam.lookAt(R(-6, 6), 0, R(-6, 20)); e.c = [...cam.position.toArray(), ...cam.quaternion.toArray(), 50]; }
+    return ['e', e];
+  };
+  const befehl = m=>{
+    const namen = Object.keys(NETZ_SPIELE[id].befehle), n = namen[(echt()*namen.length)|0]; if(!n || echt()<0.2) return ['c', '!emote', [(echt()*4)|0]];
+    let a = [];
+    if(n==='!druck') a = [echt()<0.3, echt()<0.5]; else if(n==='!buzz') a = [g._sek?.() || 0]; else if(n==='_spukWahl') a = [(echt()*8)|0];
+    else if(n==='_schuss'){ const i = (echt()*g.players.length)|0, z = g.players[i]; a = id==='rotlicht' ? [z.pos.x, 1, z.pos.z, z===g.guard ? 0 : 2, i] : [R(-0.3, 0.3), R(-0.5, -0.2), 1]; }
+    return ['c', n, a];
+  };
+  const MAX = 60*400;
+  if(host){
+    for(let n=1; n<=MAX && !(ende && n>ende); n++){
+      for(const m of r.spieler) if(!m.bot && m.id!==(n>1500 ? 'x' : '')){
+        if(n===40+m.nr*30) r._post(m, ['b']);
+        if(n>60 && echt()<0.07) r._post(m, r._pruefe(eingabe(m)));
+        if(n>60 && echt()<(id==='buzzershot' ? 0.002 : 0.03)){ const ev = r._pruefe(befehl(m)); if(ev) r._post(m, ev); }
+      }
+      if(n===1500) r.verlaesst('x');
+      r._hostTakt(); bild(1); if(platz && !ende) ende = n+90; if(n%240===0) await warte(0);
+      if(fehler.length>3) break;
+    }
+    r._raus();
+  } else {
+    const takte = pakete.filter(m=>m.t==='mg-takt'); let n = 0, seit = 0, wann = 3;
+    for(const m of takte){ r.empfangeTakte(m); while(r._naechster()){ seit++; if(seit>=wann){ bild(seit); seit = 0; wann = 1+(n*7)%5; } if(++n%240===0) await warte(0); } if(fehler.length>3) break; }
+  }
+  g.stop(); r.ende();
+  return { pakete:aus, summen, phasen, spur, platz, fehler };
+}
+</script>

@@ -21,6 +21,7 @@ import { buildCity } from '../city.js';
 import { createCharacter } from '../characters.js';
 import { showIntro, showPodium, isPodiumActive, pickAwards, getFx, announce } from './common.js';
 import { leise, spielZeit, zeitlupe, zeitlupeAus, nxRoot, geisterLeiste, geisterLook, geistTasten, geistFlugText, geistAktionText, createEmotes, istTouch } from './neu.js';
+import { lage, hier, anzeige } from './netzlage.js';
 import { createZoom, hinterKopf } from './kamera.js';
 import { ActionMusik } from './actionmusik.js';
 import { ladeModelle, modell, instanzen } from './sniper-modelle.js';
@@ -295,7 +296,8 @@ export class SniperRun {
   get ctx(){ return this.ton.ctx; }
 
   // ---------- Hilfen ----------
-  _ichSchuetze(){ return this.guard?.m.human!=null; }
+  /** Sitzt der Schütze an diesem Gerät? (Online gilt es bei der Eingabe eines Spielers für dessen Gerät.) */
+  _ichSchuetze(){ const g = this.guard, m = lage.modus; return !!g && (m && m!=='takt' ? g.m===m : hier(g)); }
   _runners(){ return this.players.filter(p=>p.role==='runner'); }
   _inPlay(){ return this.players.filter(p=>p.role==='runner' && p.alive && !p.done); }
   _third(){ if(this._ichSchuetze()) return false; const h = this.players.filter(q=>q.m.human!=null && q.role==='runner'); return h.length===1; }
@@ -319,7 +321,7 @@ export class SniperRun {
     document.activeElement?.blur?.();
     const order = players.slice(0,8), humans = order.filter(m=>m.human!=null), bots = order.map((m,i)=>i).filter(i=>order[i].human==null), irgend = l=>l[(Math.random()*l.length)|0];
     // Schütze bestimmen. Mit zwei Menschen am Gerät laufen beide, der Schütze ist ein Bot.
-    let gi = humans.length>=2 || guard==='bot' ? (bots.length ? irgend(bots) : 0) : guard==='me' ? order.findIndex(m=>m.human===0) : (Math.random()*order.length)|0; if(gi<0) gi = 0;
+    let gi = !lage.runde && humans.length>=2 || guard==='bot' ? (bots.length ? irgend(bots) : 0) : guard==='me' ? order.findIndex(m=>m.human===0) : (Math.random()*order.length)|0; if(gi<0) gi = 0;
     const n = order.length-1; this.len = strecke(n); this.repetier = REPETIER-Math.max(0,n-3)*0.045;      // viele Läufer: er schießt etwas schneller
     this.zeitRest = this.zeitGesamt = zeit(this.len);
     this.K = buildCourse(this.len, this.seed); this.w.world.add(this.K.group); this._gitter();
@@ -327,7 +329,7 @@ export class SniperRun {
     const plaetze = [...Array(n).keys()].map(i=>-HALF_W+2.5+(i+0.5)/n*(HALF_W*2-5)); for(let i=n-1;i>0;i--){ const j=(Math.random()*(i+1))|0; [plaetze[i],plaetze[j]]=[plaetze[j],plaetze[i]]; }
     this.players = order.map((m,i)=>{
       const istS = i===gi, c = createCharacter(m.color), body = new THREE.Group(); body.rotation.order = 'YXZ'; body.scale.setScalar(CHAR); body.add(c.root); c.setSkin(m.skin); this.scene.add(body);
-      const tag = document.createElement('div'); tag.className = 'sr-tag'+(m.human!=null ? ' du' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; tag.style.opacity = 0; this.hud.tags.append(tag);
+      const tag = document.createElement('div'); tag.className = 'sr-tag'+(hier({ m }) ? ' du' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; tag.style.opacity = 0; this.hud.tags.append(tag);
       const chip = document.createElement('div'), pkt = document.createElement('i'), nm = document.createElement('span'); chip.className = 'sr-chip'+(istS ? ' schuetze' : ''); chip.style.setProperty('--c', m.color); nm.textContent = m.name; chip.append(pkt, nm); if(istS){ const b = document.createElement('b'); b.textContent = 'Schütze'; chip.append(b); } this.hud.chips.append(chip);
       const p = { m, c, body, tag, chip, bot:m.human==null, role:istS ? 'guard' : 'runner', alive:true, done:false, pos:V(0,0,0), vel:V(0,0,0), face:Math.PI, speed:0, hidden:false, duck:0, geduckt:false, kriecht:false, flach:0, schub:0, rolle:0, rolleCd:0, rolleX:0, rolleZ:0, outT:0, sicht:0, versteckt:0,
         st:{ rollen:0, knapp:0, deckung:0, hits:0, schuss:0, holo:0 }, ai:{ weg:null, i:0, warte:rnd(0.1,0.7), denk:0, steck:0 } };
@@ -340,7 +342,7 @@ export class SniperRun {
     g.w = { gr:mu.gr, mags:Array(mu.mags).fill(mu.gr), i:0, pause:0, laden:0, ai:{ ziel:null, t:0, soll:0, blick:V(0,1,this.len*.6), wander:0, sucht:0 } }; this.zielPunkt = V(0,1,this.len*.6);
     this._magHud(); this._rolleHud();
     this.emotes = createEmotes({ root:this.nx, spieler:()=>this.players, kamera:()=>this._cam, pos:p=>({ x:p.body.position.x, y:p.body.position.y+2.7, z:p.body.position.z }), sichtbar:p=>p.alive && !(p.role==='guard' && this._ichSchuetze()), still:p=>p===this.guard });
-    if(this._ichSchuetze()) this._egoBauen();
+    if(this._ichSchuetze()) anzeige(()=>this._egoBauen());
     this.players.forEach((p,i)=>setTimeout(()=>{ if(this.active) p.c.show(); }, 150+i*60));
 
     this._abort = new AbortController(); const ichS = this._ichSchuetze(), hum = this.players.filter(p=>p.m.human!=null).map(p=>({ name:p.m.name, color:p.m.color, set:p.m.human })), schuesse = mu.gr*mu.mags;
@@ -478,7 +480,7 @@ export class SniperRun {
   // ---------- Läufer ----------
   _rollen(p, x, z){
     if(p.rolleCd>0 || p.rolle>0) return; let l = Math.hypot(x,z); if(l<0.5){ x = Math.sin(p.face); z = Math.cos(p.face); l = 1; }
-    p.rolle = ROLLE_T; p.rolleCd = ROLLE_CD; p.rolleX = x/l; p.rolleZ = z/l; p.st.rollen++; if(p.m.human!=null) this.ton.rolle(); this._staub(p.pos, 5);
+    p.rolle = ROLLE_T; p.rolleCd = ROLLE_CD; p.rolleX = x/l; p.rolleZ = z/l; p.st.rollen++; if(hier(p)) this.ton.rolle(); this._staub(p.pos, 5);
   }
   _laeufer(dt){
     const spiel = this.phase==='spiel';
@@ -515,13 +517,14 @@ export class SniperRun {
   }
   _insZiel(p){
     p.done = true; p.doneZeit = 0; p.finishT = this.elapsed; p.hidden = false; p.geduckt = p.kriecht = false; p.rolle = 0; const k = this.players.filter(q=>q.done).length-1; p.zx = ((k%4)-1.5)*1.7; p.zz = -2.2-Math.floor(k/4)*1.6; p.chip.classList.add('ziel');
-    this.ton.ziel(); this._funken(V(p.pos.x,1,0.2),'#ffd23f',22); p.c.cheer(); if(p.m.human!=null) this._banner('Geschafft!', `Im Ziel nach ${p.finishT.toFixed(1).replace('.',',')} s`, 1800); else this._banner(`${p.m.name} ist durch`, null, 1000); this.emotes?.bot(p,3,0.5,0.3);
+    this.ton.ziel(); this._funken(V(p.pos.x,1,0.2),'#ffd23f',22); p.c.cheer(); if(hier(p)) this._banner('Geschafft!', `Im Ziel nach ${p.finishT.toFixed(1).replace('.',',')} s`, 1800); else this._banner(`${p.m.name} ist durch`, null, 1000); this.emotes?.bot(p,3,0.5,0.3);
   }
   _raus(p, wodurch){
-    if(!p.alive || p.done) return; p.alive = false; p.outT = 0; p.rest = p.pos.z; p.chip.classList.add('raus'); p.tag.style.opacity = 0; const mensch = p.m.human!=null;
+    if(!p.alive || p.done) return; p.alive = false; p.outT = 0; p.rest = p.pos.z; p.chip.classList.add('raus'); p.tag.style.opacity = 0; const mensch = hier(p);
     if(this.phase==='spiel') this.guard.st.hits++;
     this.ton.raus(); this._funken(V(p.pos.x,1,p.pos.z),p.m.color,24); this._saeule(p.pos,p.m.color); this.emotes?.menge(2,p,0.12);
-    if(mensch){ zeitlupe(0.6,0.3); this._banner('Erwischt!', wodurch==='tank' ? 'Der Energietank ist explodiert' : 'Gleich fliegst du als Geist weiter', 1900); this._wackel = 0.7; }
+    if(!p.bot && !lage.runde) zeitlupe(0.6,0.3);
+    if(mensch){ this._banner('Erwischt!', wodurch==='tank' ? 'Der Energietank ist explodiert' : 'Gleich fliegst du als Geist weiter', 1900); this._wackel = 0.7; }
     else { if(!this._ichSchuetze()) this._banner(`${p.m.name} ist raus`, null, 1100); else { this._banner(wodurch==='tank' ? `${p.m.name} mit dem Tank erwischt!` : `${p.m.name} getroffen!`, null, 1200); this.ton.treffer(); this._trefferZeichen(); } }
   }
 
@@ -530,7 +533,7 @@ export class SniperRun {
     p.geist = true; p.holoCd = p.bot ? rnd(1,4) : 1.5; p.gy = 3.2; p.pos.z = Math.max(4,p.pos.z); p.vel.set(0,0,0); p.body.rotation.set(0,p.face,0); p.geistMats = geisterLook(p.body,'#9fe8ff',0.4); p.c.show();
     const c = createCharacter(p.m.color), body = new THREE.Group(); body.scale.setScalar(CHAR); body.add(c.root); c.setSkin(p.m.skin); c.show(); body.visible = false; this.scene.add(body);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.5,0.8,32), glow('#59d8ff',2,{ ...add, opacity:0.8 })); ring.rotation.x = -Math.PI/2; ring.position.y = 0.05; body.add(ring); p.holo = { c, body, ring, an:false, pos:V(0,0,0), vel:V(0,0,-TEMPO), h:H_STEH, von:p, t:0, sicht:0 };
-    if(!p.bot) this.zoom.mindestens(7);
+    if(hier(p)) this.zoom.mindestens(7);
     if(p.m.human===1) this._banner(`${p.m.name} ist ein Geist!`, `${geistFlugText(1)}. ${geistAktionText(1)}: Hologramm losschicken`, 3200);
   }
   _geistFlug(p, dt){
@@ -542,7 +545,7 @@ export class SniperRun {
   _holo(p){
     const h = p.holo; if(!h || h.an || p.holoCd>0) return; let x = p.pos.x, z = clamp(p.pos.z,8,this.len);
     for(let i=0;i<12;i++){ const G = this.G, k = G.zelle(x,z); if(!G.zu[k]) break; x = clamp(p.pos.x+rnd(-1,1)*(1+i*.5),-HALF_W+1,HALF_W-1); z = Math.min(this.len,z+0.5); }
-    h.an = true; h.t = 0; h.sicht = 0; h.reiz = Math.random()<this.L.holo; h.pos.set(x,0,z); h.vel.set(rnd(-1.2,1.2),0,-TEMPO*0.95); h.body.visible = true; h.c.run(true,1.2); p.holoCd = HOLO_CD+(p.bot ? rnd(0,4) : 0); if(p.m.human!=null) this.ton.holo();
+    h.an = true; h.t = 0; h.sicht = 0; h.reiz = Math.random()<this.L.holo; h.pos.set(x,0,z); h.vel.set(rnd(-1.2,1.2),0,-TEMPO*0.95); h.body.visible = true; h.c.run(true,1.2); p.holoCd = HOLO_CD+(p.bot ? rnd(0,4) : 0); if(hier(p)) this.ton.holo();
   }
   _holos(dt){
     for(const p of this.players){ const h = p.holo; if(!h?.an) continue; h.t += dt; const ax = h.pos.x, az = h.pos.z; h.pos.addScaledVector(h.vel,dt); this._stossen(h);
@@ -608,6 +611,7 @@ export class SniperRun {
       else if(!w.leer){ w.leer = true; const ich = this._ichSchuetze(); this.ton.leer(); this._banner(ich ? 'Keine Munition mehr!' : 'Er ist leer geschossen!', ich ? 'Jetzt hilft nur noch die Zeit' : 'Alle ins Tor!', 2000); }
     }
     if(g.bot) this._botSchuetze(dt);
+    else if(lage.runde) this._zielVon(g.m.ein.cam);   // wohin er zielt, wissen auch die Bots
   }
   /** Schuss abgeben: Start im Auge, Richtung d (normiert) */
   _feuer(d){
@@ -646,7 +650,7 @@ export class SniperRun {
       if(art==='laeufer') this._raus(wer,'schuss');
       else if(art==='holo'){ wer.von.st.holo++; this._holoWeg(wer); this.ton.holo(); this._banner('Reingelegt!', `Das war nur ein Hologramm von ${wer.von.m.name}`, 1500); this.emotes?.zeige(wer.von,0); }
       else if(art==='ob') this._obTreffer(wer,pos); else if(art==='boden'){ this.ton.boden(); this._funken(pos,'#ffe2b0',7,0.45); this._staub(pos,4); }
-      for(const p of k.nah) if(p.alive && !p.done){ p.st.knapp++; if(p.m.human!=null){ this.ton.vorbei(); this._wackel = Math.max(this._wackel,0.35); this._banner('Knapp vorbei!', null, 800); } else this.emotes?.bot(p,2,0.45,0.1); }
+      for(const p of k.nah) if(p.alive && !p.done){ p.st.knapp++; if(hier(p)){ this.ton.vorbei(); this._wackel = Math.max(this._wackel,0.35); this._banner('Knapp vorbei!', null, 800); } else if(p.bot) this.emotes?.bot(p,2,0.45,0.1); }
     }
   }
   /** Schnitt der Strecke k→b mit der Figur (Zylinder) */
@@ -721,7 +725,7 @@ export class SniperRun {
   /** Bot-Schütze auf dem Balkon, sein Laser und das Blitzen im Fernrohr */
   _schuetzeBild(dt){
     const g = this.guard, L = this.zielPunkt, w = g.w;
-    if(this._ichSchuetze()){ if(this._cam && this.phase==='spiel'){ const d = this._zielStrahl(this._u), k = AUGE.y/Math.max(0.02,-d.y); L.set(AUGE.x+d.x*k,1,AUGE.z+d.z*k); } return; }
+    if(this._ichSchuetze()){ if(this._cam && this.phase==='spiel' && !lage.runde) this._zielVon(this._cam); return; }
     const yaw = Math.atan2(L.x-BALKON.x,L.z-BALKON.z), pitch = Math.atan2(L.y-(BALKON.y+1.3),Math.hypot(L.x-BALKON.x,L.z-BALKON.z)); g.yaw += winkel(yaw-g.yaw)*Math.min(1,dt*12); g.body.rotation.y = g.yaw; g.gewehr.scale.setScalar(1.15); this._stoss = Math.max(0,this._stoss-dt*3.2);
     const laden = w.laden>0; g.gewehr.rotation.x += ((laden ? 0.5 : -pitch)-g.gewehr.rotation.x-0)*Math.min(1,dt*10); g.gewehr.position.z = 0.30-this._stoss*0.12; this._gewehrTeile(g.gewehr,w); if(this.phase==='ende') g.gewehr.rotation.x = 0.7;
     if(!this.laser){ const m = new THREE.MeshBasicMaterial({ color:new THREE.Color(3,0.22,0.16), ...add, opacity:0.6 }), geo = new THREE.CylinderGeometry(0.018,0.018,1,6,1,true); geo.translate(0,0.5,0); geo.rotateX(Math.PI/2); this.laser = new THREE.Mesh(geo,m); this.punkt = new THREE.Mesh(new THREE.SphereGeometry(0.1,12,8), glow('#ff3a2a',4));
@@ -731,6 +735,7 @@ export class SniperRun {
     const E = V(AUGE.x+d.x*e,AUGE.y+d.y*e,AUGE.z+d.z*e); this.laser.position.copy(a); this.laser.lookAt(E); this.laser.scale.set(1,1,a.distanceTo(E)); this.laser.material.opacity = 0.42+Math.sin(this.t*31)*0.1; this.punkt.position.copy(E);
     const me = this._ich(); if(me?.alive && !me.done){ const n = clamp(1-Math.hypot(L.x-me.pos.x,L.z-me.pos.z)/6,0,1); this.blitz.visible = n>0.02; this.blitz.position.copy(g.gewehr.localToWorld(V(0,0.17,0.25))); this.blitz.scale.setScalar(n*n*(4.2+Math.sin(this.t*17)*0.5)); }
   }
+  _zielVon(cam){ const d = this._zielStrahl(this._u, cam), k = AUGE.y/Math.max(0.02,-d.y); this.zielPunkt.set(AUGE.x+d.x*k,1,AUGE.z+d.z*k); }
   /** Verschluss und Magazin bewegen */
   _gewehrTeile(m, w){
     const T = m.userData.teile; if(!T.riegel) return; const u = 1-w.pause/this.repetier, zug = w.pause>0 && u>0.3 && u<0.85 ? Math.sin((u-0.3)/0.55*Math.PI) : 0; T.riegel.position.z = -0.085*zug; T.riegel.rotation.z = 0;
@@ -744,11 +749,12 @@ export class SniperRun {
   _aimKlemme(){ const a = this.aim; a.yaw = clamp(a.yaw,-1.75,1.75); a.pitch = clamp(a.pitch,-1.35,0.6); }
   _setZoom(an){ const a = this.aim; if(!this._ichSchuetze() || a.zoom===an || (an && (this.phase!=='spiel' || this.guard.w.laden>0))) return; a.zoom = an; this.ton.klick(); }
   /** Strahl durchs Fadenkreuz (Bildmitte) */
-  _zielStrahl(out){ this._cam.updateMatrixWorld(); return out.set(0, 0, 0.5).unproject(this._cam).sub(this._cam.position).normalize(); }
+  _zielStrahl(out, cam=this._cam){ cam.updateMatrixWorld(); return out.set(0, 0, 0.5).unproject(cam).sub(cam.position).normalize(); }
   _ichSchiesse(){
     if(!this._ichSchuetze() || !this._cam || this.phase!=='spiel') return; const w = this.guard.w; if(!this._kannSchiessen()){ if(w.pause<=0 && w.laden<=0){ if(w.mags.some(m=>m>0)) this._nachladen(); else this.ton.leer(); } return; }
-    this._feuer(this._zielStrahl(V(0,0,0)));
+    const d = this._zielStrahl(V(0,0,0)); this._schuss(d.x, d.y, d.z);
   }
+  _schuss(x, y, z){ if(this._kannSchiessen()) this._feuer(V(x,y,z).normalize()); }
   /** Grundansicht: ganze Strecke im Bild */
   _grund(){ const aF = Math.atan2(AUGE.y,this.len+3-AUGE.z), aN = Math.atan2(AUGE.y,7), h = (aN-aF)/1.75; return { p:-(aF+0.72*h), fov:clamp(THREE.MathUtils.radToDeg(2*h),44,62) }; }
   _egoKamera(dt, cam){

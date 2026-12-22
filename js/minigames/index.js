@@ -38,29 +38,33 @@ export class MinispielStarter {
   get scene(){ return this.spiel?.scene; }
   get glow(){ return getFx().lights ? 0.35 : 0.15; }
 
-  async lade(id){
+  /** runde: laufende Online-Runde (netz.js), sonst nur dieses Gerät */
+  async lade(id, runde=null){
     const def = minispiel(id);
     if(!def) throw new Error('Unbekanntes Minispiel: '+id);
-    const Klasse = await def.lade();
-    this.weg();
-    const g = this.spiel = new Klasse({ getVolume:this.getVolume });
+    const nr = this.nr = (this.nr||0)+1, Klasse = await def.lade();
+    if(nr!==this.nr) return;                     // inzwischen wurde ein anderes Spiel gestartet
+    this.weg(); this.runde = runde;
+    const g = this.spiel = runde ? runde.baue(Klasse, { getVolume:this.getVolume }) : new Klasse({ getVolume:this.getVolume });
     // Umgebungslicht für glänzende Materialien. Manche Kulissen machen es schwarz und werden dafür kurz ausgeblendet.
     const hide = (def.ausblenden?.(g) || []).filter(Boolean); hide.forEach(o=>o.visible = false);
     const pm = new THREE.PMREMGenerator(this.renderer);
     this.env = pm.fromScene(g.scene, 0.04, 0.5, 3000, { position:new THREE.Vector3(0, def.hoehe||0, 0) });
     pm.dispose(); hide.forEach(o=>o.visible = true);
     g.scene.environment = this.env.texture; g.scene.environmentIntensity = 0.4;
+    await runde?.lade();
   }
   /** opts: { players, difficulty, onFinish, onAgain?, onExit }. Ohne onAgain gibt es am Ende kein „Nochmal“. */
   start(opts){
     this.pausiere(false);
     // Die Spiele benutzen teils gleiche Klassennamen: nur das CSS des laufenden Spiels darf aktiv sein
     document.querySelectorAll('style[id^="mg-css"],#rl-css,#es-css,#sr-css').forEach(s=>s.remove());
-    this.spiel.start(opts);
+    if(this.runde) this.runde.starte(opts); else this.spiel.start(opts);
   }
-  update(dt, camera){ if(!this.pause) this.spiel?.update(dt, camera); }
+  update(dt, camera){ if(this.runde) this.runde.bild(dt, camera); else if(!this.pause) this.spiel?.update(dt, camera); }
   _toene(){ return Object.values(this.spiel || {}).map(x=>x?.ctx).filter(c=>c instanceof AudioContext); }
   pausiere(an){
+    if(this.runde) return;                       // online läuft das Spiel für die anderen weiter
     // Buzzer Shot misst mit der echten Uhr: Die Pause wird danach herausgerechnet
     if(an && !this.pause) this._seit = performance.now();
     if(!an && this.pause && typeof this.spiel?._start==='number') this.spiel._start += performance.now() - this._seit;
@@ -70,6 +74,7 @@ export class MinispielStarter {
   }
   /** Spiel beenden und Grafikspeicher freigeben */
   weg(){
+    this.runde?.ende(); this.runde = null;
     const g = this.spiel; if(!g) return;
     this.pause = false; g.stop();
     this._toene().forEach(c=>c.close().catch(()=>{}));

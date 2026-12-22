@@ -8,6 +8,7 @@
 //
 // Dazu gemeinsame Bausteine: Zeitlupe, Emotes, Serien-Wertung.
 import * as THREE from 'three';
+import { lage } from './netzlage.js';
 
 export const NEUERUNGEN = [
   // ---- alle Spiele ----
@@ -48,7 +49,7 @@ const KEY = 'skynest-neu-aus';
 let aus = new Set();
 try{ aus = new Set(JSON.parse(localStorage.getItem(KEY)||'[]')); }catch(e){}
 const nachId = new Map(NEUERUNGEN.map(n=>[n.id, n]));
-export const neu = id => nachId.has(id) && nachId.get(id).an!==false && !aus.has(id);
+export const neu = id => nachId.has(id) && nachId.get(id).an!==false && (!!lage.runde || !aus.has(id));   // online gelten für alle dieselben Neuerungen
 export function setNeu(id, an){ an ? aus.delete(id) : aus.add(id); try{ localStorage.setItem(KEY, JSON.stringify([...aus])); }catch(e){} }
 
 // ---------- Lautstärke (A5) ----------
@@ -65,6 +66,7 @@ export function gemeinsameLautstaerke(){
 const zeit = { rest:0, tempo:1, k:1 };
 /** dauer in echten Sekunden, tempo 0…1 */
 export function zeitlupe(dauer=0.9, tempo=0.3){ if(!neu('A4')) return; zeit.rest = dauer; zeit.tempo = tempo; }
+export const spielZeitFaktor = ()=>zeit.k;
 export function zeitlupeAus(){ zeit.rest = 0; zeit.k = 1; }
 /** Am Anfang von update(): dt = spielZeit(dt) */
 export function spielZeit(dt){
@@ -115,7 +117,11 @@ export function nxRoot(){
   document.body.classList.toggle('nx-klein', neu('A6'));
   const r = document.createElement('div'); r.className = 'nx'; document.body.append(r); return r;
 }
-export const istTouch = ()=>matchMedia('(pointer:coarse)').matches;
+/** Liste sortiert nach f(x), kleinster Wert zuerst. f läuft genau einmal je Eintrag, darf also Zufall enthalten.
+ *  (Zufall direkt in sort((a,b)=>…) ist online verboten: Browser rufen den Vergleich unterschiedlich oft auf.) */
+export const nachWert = (liste, f)=>liste.map(x=>[f(x), x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+export const gemischt = liste=>nachWert(liste, ()=>Math.random());
+export const istTouch = ()=>lage.touch ?? matchMedia('(pointer:coarse)').matches;
 
 /** Hinweis-Leiste für ausgeschiedene Spieler. set(html-freier Text, p 0…1) */
 export function geisterLeiste(root){
@@ -162,19 +168,20 @@ export function createEmotes(opts){
     return true;
   }
   const finde = set => opts.spieler().find(p=>p.m.human===set);
+  const eigenes = (set, i)=>lage.runde ? lage.runde.befehl('!emote', [i]) : zeige(finde(set), i);
   const onKey = e=>{
     if(e.repeat || e.target.closest?.('input,select,textarea')) return;
     const m = /^(?:Digit|Numpad)([0-9])$/.exec(e.code); if(!m || e.code.startsWith('Numpad')) return;
     const n = +m[1];
-    if(n>=1 && n<=4) zeige(finde(0), n-1);
-    else if(n>=7 || n===0) zeige(finde(1), n===0 ? 3 : n-7);
+    if(n>=1 && n<=4) eigenes(0, n-1);
+    else if((n>=7 || n===0) && !lage.runde) eigenes(1, n===0 ? 3 : n-7);
   };
   if(an){
     addEventListener('keydown', onKey);
-    if(finde(0)){
+    if(finde(0) || lage.runde){
       leiste = document.createElement('div'); leiste.className = 'nx-emo';
       EMOTES.forEach((x,i)=>{ const b = document.createElement('button'); b.type = 'button'; b.tabIndex = -1; b.textContent = x; b.setAttribute('aria-label', 'Emote '+x); const s = document.createElement('small'); s.textContent = i+1; b.append(s);
-        b.addEventListener('pointerdown', e=>{ e.preventDefault(); e.stopPropagation(); zeige(finde(0), i); }); leiste.append(b); });
+        b.addEventListener('pointerdown', e=>{ e.preventDefault(); e.stopPropagation(); eigenes(0, i); }); leiste.append(b); });
       opts.root.append(leiste);
     }
   }

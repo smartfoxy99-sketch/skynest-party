@@ -7,13 +7,13 @@ const PREFIX = 'skynest-party-v1-';
 export const MAX_PLAYERS = 8;
 export const COLORS = ['#ffcc33','#3fd0ff','#ff5fa2','#7cff6b','#b18cff','#ff8a3d','#4ef2c8','#ff4d5e'];
 import { SKINS, SKIN_IDS } from './skins.js';
-const cleanSkin = s => SKIN_IDS.has(s) ? s : SKINS[0].id;
+export const cleanSkin = s => SKIN_IDS.has(s) ? s : SKINS[0].id;
 const randomSkin = () => SKINS[(Math.random()*SKINS.length)|0].id;
 const BOT_NAMES = ['NeoFuchs','Pixelbär','Zappy','Mira','Kobo','Luma','Eulenmann','Blip'];
 
 export function randomCode(){ let s=''; for(let i=0;i<5;i++) s+=ALPHABET[(Math.random()*ALPHABET.length)|0]; return s; }
 export function cleanCode(c){ return String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,5); }
-const cleanName = n => String(n||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,16) || 'Spieler';
+export const cleanName = n => String(n||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,16) || 'Spieler';
 
 function peerOptions(){
   // ?peerhost=localhost:9000 erlaubt einen eigenen PeerJS-Server (zum Testen)
@@ -26,6 +26,7 @@ function peerOptions(){
 /**
  * Party-Verbindung.
  * events: onState(members, info), onStart(), onStatus(text), onError(text)
+ *         onMinispiel(vonId, msg): Nachrichten der Minispiele (t beginnt mit „mg-“) · onWeg(id): Mitspieler ist weg (nur Host)
  * members: [{id, name, color, slot, bot, isMe, host}]
  */
 export class Party {
@@ -112,9 +113,9 @@ export class Party {
         const m = this.members.find(m=>m.id===conn.peer); if(m){ m.skin=cleanSkin(msg.skin); this._broadcast(); }
       } else if(msg.t==='name'){
         const m = this.members.find(m=>m.id===conn.peer); if(m){ m.name=cleanName(msg.name); this._broadcast(); }
-      }
+      } else if(typeof msg.t==='string' && msg.t.startsWith('mg-') && this.conns.get(conn.peer)===conn) this.ev.onMinispiel?.(conn.peer, msg);
     });
-    const drop = ()=>{ if(!this.conns.has(conn.peer)) return; this.conns.delete(conn.peer); this.members=this.members.filter(m=>m.id!==conn.peer); this._broadcast(); };
+    const drop = ()=>{ if(!this.conns.has(conn.peer)) return; this.conns.delete(conn.peer); this.members=this.members.filter(m=>m.id!==conn.peer); this.ev.onWeg?.(conn.peer); this._broadcast(); };
     conn.on('close', drop); conn.on('error', drop);
   }
 
@@ -149,6 +150,12 @@ export class Party {
     if(!this.isHost) return;
     this.conns.forEach(c=>{ try{ c.send({t:'lobby'}); }catch(e){} });
     this.ev.onLobby?.();
+  }
+
+  /** Minispiel-Nachricht: vom Host an alle (oder nur an eine id), von allen anderen an den Host */
+  sende(msg, an=null){
+    const ziele = this.isHost ? (an ? [this.conns.get(an)] : [...this.conns.values()]) : [this.hostConn];
+    for(const c of ziele) try{ c?.send(msg); }catch(e){}
   }
 
   _broadcast(){
@@ -190,6 +197,7 @@ export class Party {
         this._emitState();
       } else if(msg.t==='start'){ this.ev.onStart?.(msg.rules); }
       else if(msg.t==='lobby'){ this.ev.onLobby?.(); }
+      else if(typeof msg.t==='string' && msg.t.startsWith('mg-')) this.ev.onMinispiel?.(conn.peer, msg);
       else if(msg.t==='full'){ this.ev.onError?.('Die Party ist voll.'); }
     });
     conn.on('close', ()=>{ if(this.hostConn===conn){ this.ev.onError?.('Die Verbindung zur Party wurde beendet.'); this.ev.onHostLost?.(); } });

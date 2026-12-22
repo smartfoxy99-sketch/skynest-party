@@ -21,6 +21,7 @@ import * as THREE from 'three';
 import { buildCity } from '../city.js';
 import { createCharacter } from '../characters.js';
 import { leise, spielZeit, zeitlupeAus, nxRoot, createEmotes, istTouch } from './neu.js';
+import { lage, hier } from './netzlage.js';
 import { createZoom, hinterKopf } from './kamera.js';
 import { Begleitmusik } from './musik.js';
 import { zeigeTafel, TAFEL_ZEIT } from './tafel.js';
@@ -294,7 +295,7 @@ export class BuzzerShot {
     this.stop();
     Object.assign(this, { onFinish, onAgain, onExit, runden, ablenkung, ziele });
     this.gefuehl = BOT_GEFUEHL[difficulty] ?? BOT_GEFUEHL.normal;
-    this.active = true; this.t = 0; this.runde = 0; this.ziel = 0; zeitlupeAus();
+    this.active = true; this.t = 0; this.runde = 0; this.ziel = 0; if(lage.runde) letztesZiel = 0; zeitlupeAus();
     document.activeElement?.blur?.();
     this._buildHud(); this._setPhase('intro');
     this.nx = nxRoot();
@@ -306,7 +307,7 @@ export class BuzzerShot {
       const a = plaetze[i], pos = V(Math.sin(a)*R, 0, -Math.cos(a)*R), face = Math.atan2(-pos.x*0.8, TAFEL_Z-pos.z);
       const pult = buildPult(m.color); pult.g.position.copy(pos); pult.g.rotation.y = face; this.scene.add(pult.g);
       const c = createCharacter(m.color), body = new THREE.Group(); body.scale.setScalar(CHAR_SCALE); body.add(c.root); body.position.copy(pos); body.rotation.y = face; c.setSkin(m.skin); this.scene.add(body);
-      const tag = document.createElement('div'); tag.className = 'mg-tag'+(m.human!=null ? ' you' : ''); tag.style.setProperty('--c', m.color);
+      const tag = document.createElement('div'); tag.className = 'mg-tag'+(hier({ m }) ? ' you' : ''); tag.style.setProperty('--c', m.color);
       tag.textContent = m.name; this.hud.tags.append(tag);
       const chip = document.createElement('div'); chip.className = 'mg-chip'; chip.style.setProperty('--c', m.color); const dot = document.createElement('i'), cn = document.createElement('span'); cn.textContent = m.name; chip.append(dot, cn); this.hud.chips.append(chip);
       return { m, pos, face, pult, c, body, tag, chip, zeit:null, botZeit:0, schlag:0, summe:0, st:{ best:null, frueh:0, spaet:0 } };
@@ -422,16 +423,17 @@ export class BuzzerShot {
     const p = this.players.find(q=>q.m.human===set); if(!p) return;
     // Zeitstempel des Ereignisses ist genauer als „jetzt“; zur Sicherheit nur, wenn er plausibel ist
     const jetzt = performance.now(), t = stempel>0 && stempel<=jetzt && jetzt-stempel<500 ? stempel : jetzt;
-    const s = this._sek(t); if(s < SPERRE) return;
+    const s = lage.runde ? this._sek() - (jetzt-t)/1000 : this._sek(t); if(s < SPERRE) return;
+    if(lage.runde){ lage.runde.befehl('!buzz', [s]); return; }
     this.buzz(p.m.id, s);
   }
   /** Zeit eines Spielers eintragen (Mensch, Bot oder später: aus dem Netz) */
   buzz(id, sekunden){
     const p = this.players.find(q=>q.m.id===id); if(!p || p.zeit!=null || this.phase!=='lauf' || sekunden>this.schluss) return false;
     p.zeit = sekunden; p.schlag = 1; p.pult.druck = 1; p.pult.buzzer.druecken(); p.chip.classList.add('da');
-    this._pultText(p, 'STOPP!', p.m.color, 'Zeit bleibt geheim'); this.ton.buzz(p.m.human!=null);
-    this._funken(p, p.m.human!=null ? 16 : 8);
-    if(p.m.human!=null && !this._zwei()){ this._hinweis('Gebuzzert! Gleich siehst du, wie nah du dran warst …', true); this.hud.btn?.classList.add('zu'); }
+    this._pultText(p, 'STOPP!', p.m.color, 'Zeit bleibt geheim'); this.ton.buzz(hier(p));
+    this._funken(p, hier(p) ? 16 : 8);
+    if(hier(p) && !this._zwei()){ this._hinweis('Gebuzzert! Gleich siehst du, wie nah du dran warst …', true); this.hud.btn?.classList.add('zu'); }
     else if(this._zwei() && this.players.every(q=>q.m.human==null || q.zeit!=null)) this._hinweis('Beide gebuzzert! Gleich kommt die Auflösung …', true);
     return true;
   }
@@ -486,7 +488,7 @@ export class BuzzerShot {
         this._tafel(fmt(p.zeit), p.m.name, p.m.color);
         this._banner(voll ? `🎯 Volltreffer! ${p.m.name}` : `${p.m.name} ist am nächsten dran!`, `${fmt(p.zeit)} s, nur ${fmt(p.strafe)} s daneben`, 2800);
       } else if(platz===1) this._banner('Keiner hat gebuzzert!', null, 2400);
-      else if(p.m.human!=null) this._banner(`${p.m.name}: Platz ${platz}`, p.diff==null ? 'Nicht gedrückt' : `${fmt(p.zeit)} s, ${fmt(p.strafe)} s ${p.diff<0 ? 'zu früh' : 'zu spät'}`, 1300);
+      else if(hier(p)) this._banner(`${p.m.name}: Platz ${platz}`, p.diff==null ? 'Nicht gedrückt' : `${fmt(p.zeit)} s, ${fmt(p.strafe)} s ${p.diff<0 ? 'zu früh' : 'zu spät'}`, 1300);
       if(platz===n && p.m.human==null) this.emotes?.bot(p, 2, 0.8, 0.2); else if(platz===1) this.emotes?.menge(0, p, 0.3);
       if(this._dran===0) this._naechsterZeig = this.phaseT + 3.2;
     } else if(this._dran===0 && this.phaseT>=this._naechsterZeig){
@@ -497,7 +499,7 @@ export class BuzzerShot {
     this._setPhase('stand'); this.hud.banner.classList.add('hidden');
     const zwei = this.players.some(q=>q.m.human===1);
     this._stand = zeigeTafel({ root:this.nx, titel:'Abweichung gesamt', runde:this.runde, runden:this.runden, farbe:'#ff5a6e', weniger:true, format:v=>fmt(v, 2), einheit:'s',
-      zeilen:[...this.players].sort((a,b)=>a.summe-b.summe).map(p=>({ id:p.m.id, name:p.m.name, color:p.m.color, skin:p.m.skin, ich:p.m.human!=null && (zwei ? 'P'+(p.m.human+1) : true), vorher:p.summe-p.strafe, plus:p.strafe, punkte:p.summe })) });
+      zeilen:[...this.players].sort((a,b)=>a.summe-b.summe).map(p=>({ id:p.m.id, name:p.m.name, color:p.m.color, skin:p.m.skin, ich:hier(p) && (zwei ? 'P'+(p.m.human+1) : true), vorher:p.summe-p.strafe, plus:p.strafe, punkte:p.summe })) });
   }
   ranking(){ return [...this.players].sort((a,b)=>a.summe-b.summe).map((p,i)=>({ id:p.m.id, name:p.m.name, color:p.m.color, place:i+1, abweichung:+p.summe.toFixed(3) })); }
   _showResult(){

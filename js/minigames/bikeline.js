@@ -24,6 +24,7 @@ import { buildCity } from '../city.js';
 import { createCharacter } from '../characters.js';
 import { showIntro, showPodium, isPodiumActive, pickAwards, getFx, sounds, announce } from './common.js';
 import { neu, spielZeit, zeitlupe, zeitlupeAus, nxRoot, createEmotes } from './neu.js';
+import { hier, anzeige } from './netzlage.js';
 import { createZoom } from './kamera.js';
 import { zeigeTafel, TAFEL_ZEIT } from './tafel.js';
 import { baueMotorrad, motorradBereit } from './motorrad.js';
@@ -57,6 +58,7 @@ const START_IN = 0.45;                 // Startwinkel nach innen (0 = tangential
 // Drei Runden (B1): Punkte je Runde = Anzahl der Fahrer, die vor einem raus waren, Sieger +1. Dazu je Abschneider 1 (B3).
 const RUNDEN = 3, PAUSE_T = TAFEL_ZEIT;
 // Kugeln (B2)
+const SPUR_T = 1.3;                         // so lange zerfällt die Spur nach einem Crash
 const KUGEL_MAX = 4, KUGEL_ALLE = 3.6, KUGEL_R = 1.7, GEIST_T = 2.4, WEG_R = 8;
 const KUGELN = { boost:{ e:'⚡', c:'#ffd23f', t:'Voller Boost!' }, geist:{ e:'👻', c:'#9fe8ff', t:'Fahr durch die Spuren!' }, weg:{ e:'💥', c:'#ff7a5a', t:'Spuren in der Nähe weg!' } };
 const GN = 60, OC = 1.5, O0 = -GN*OC/2;   // grobes Belegungsraster für die Bot-Planung
@@ -339,7 +341,7 @@ function buildBike(color){
     alt.solid = m.solid;
     alt.materials = [...Object.values(m.mats), alt.flame.material];
   };
-  if(baueMotorrad(color)===null) motorradBereit(tausche); else tausche();
+  anzeige(()=>{ if(baueMotorrad(color)===null) motorradBereit(tausche); else tausche(); });   // lädt je nach Gerät unterschiedlich lange
   return alt;
 }
 
@@ -569,7 +571,7 @@ export class BikeLine {
       this.scene.add(bike.group);
       const c = createCharacter(m.color); bike.rider.add(c.root); c.setSkin(m.skin);
       const trail = buildTrail(m.color); this.scene.add(trail.mesh);
-      const tag = document.createElement('div'); tag.className = 'mg-tag' + (m.human!=null ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
+      const tag = document.createElement('div'); tag.className = 'mg-tag' + (hier({ m }) ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
       const chip = document.createElement('div'); chip.className = 'mg-chip'; chip.style.setProperty('--c', m.color);
       const dot = document.createElement('i'); const nm = document.createElement('span'); nm.textContent = m.name; chip.append(dot, nm); this.hud.chips.append(chip);
       return {
@@ -581,7 +583,7 @@ export class BikeLine {
       };
     });
     // Boost-Anzeigen für Menschen
-    for(const p of this.players) if(p.m.human!=null){
+    for(const p of this.players) if(hier(p)){
       const b = document.createElement('div'); b.className = 'mg-boost'; b.style.setProperty('--c', p.m.color);
       const s = document.createElement('span'); s.textContent = p.m.human===1 ? 'BOOST · Spieler 2' : 'BOOST'; const bar = document.createElement('div'); bar.className = 'bar'; const fill = document.createElement('b'); bar.append(fill);
       b.append(s, bar); this.hud.boosts.append(b); p.ui = { b, fill };
@@ -685,6 +687,7 @@ export class BikeLine {
     this.t += dt; this.phaseT += dt;
     this.audio.update();
     this.arena.update(this.t, dt);
+    this._spurenWeg();
     if(this.phase==='race'){
       this.raceT += dt;
       this.acc += dt;
@@ -731,7 +734,7 @@ export class BikeLine {
   _tabelle(){
     const zwei = this.players.some(q=>q.m.human===1);
     return zeigeTafel({ root:this.nx, titel:'Punktestand', runde:this.runde, runden:this.runden, farbe:'#4ef2ff',
-      zeilen:this.players.slice().sort((a,b)=>b.punkte-a.punkte).map(p=>({ id:p.m.id, name:p.m.name, color:p.m.color, skin:p.m.skin, ich:p.m.human!=null && (zwei ? 'P'+(p.m.human+1) : true), vorher:p.punkte-p.plus, plus:p.plus, punkte:p.punkte })) });
+      zeilen:this.players.slice().sort((a,b)=>b.punkte-a.punkte).map(p=>({ id:p.m.id, name:p.m.name, color:p.m.color, skin:p.m.skin, ich:hier(p) && (zwei ? 'P'+(p.m.human+1) : true), vorher:p.punkte-p.plus, plus:p.plus, punkte:p.punkte })) });
   }
   _zwischen(){
     if(this.phase==='pause'){
@@ -807,7 +810,7 @@ export class BikeLine {
       this.fx.push({ obj:m, t:0, life:0.55, update:f=>{ const u = f.t/f.life; m.scale.setScalar(1 + u*(WEG_R-1)); m.material.opacity = 1-u; }, dispose:()=>{ m.geometry.dispose(); m.material.dispose(); } });
     }
     this._sparkle(V(q.x, 0.8, q.z), K.c, 14, 0.8);
-    if(p.m.human!=null){ this.audio.kugel?.(); this._banner(`${K.e} ${K.t}`, null, 900); }
+    if(hier(p)){ this.audio.kugel?.(); this._banner(`${K.e} ${K.t}`, null, 900); }
   }
   _alive(){ return this.players.filter(p=>p.alive); }
 
@@ -842,7 +845,7 @@ export class BikeLine {
       for(const o of this.players){
         if(o===p || !o.alive) continue;
         const ox = o.pos.x + Math.sin(o.h)*o.speed*tt, oz = o.pos.z + Math.cos(o.h)*o.speed*tt;
-        if((ox-x)**2 + (oz-z)**2 < 6.25) return s;
+        if((ox-x)*(ox-x) + (oz-z)*(oz-z) < 6.25) return s;
       }
     }
     return len;
@@ -982,7 +985,7 @@ export class BikeLine {
       p.steer += (inp.steer - p.steer)*Math.min(1, dt*(p.bot ? 9 : 12));
       const wasBoost = p.boosting;
       p.boosting = inp.boost && p.energy > 0.02;
-      if(p.boosting){ p.energy = Math.max(0, p.energy - dt*0.5); if(!wasBoost){ p.st.boosts++; if(!p.bot) this.audio.boost(); } }
+      if(p.boosting){ p.energy = Math.max(0, p.energy - dt*0.5); if(!wasBoost){ p.st.boosts++; if(hier(p)) this.audio.boost(); } }
       else p.energy = Math.min(1, p.energy + dt*(p.near ? 0.32 : 0.09));
       const target = p.boosting ? BOOST : SPEED;
       p.speed += (target - p.speed)*Math.min(1, dt*(p.boosting ? 5 : 2.5));
@@ -1003,10 +1006,10 @@ export class BikeLine {
       if(d < HIT){ crashed.push({ p, by:this._hitOwner, why:'trail' }); continue; }
       const wasNear = p.near;
       p.near = d < NEAR;
-      if(p.near){ p.st.close += dt; if(!wasNear && !p.bot) this.audio.spark(); }
+      if(p.near){ p.st.close += dt; if(!wasNear && hier(p)) this.audio.spark(); }
       for(const o of this.players){
         if(o===p || !o.alive || p.geist>0 || o.geist>0) continue;
-        if((p.pos.x-o.pos.x)**2 + (p.pos.z-o.pos.z)**2 < 1.0){ crashed.push({ p, by:o, why:'bike' }); break; }
+        if((p.pos.x-o.pos.x)*(p.pos.x-o.pos.x) + (p.pos.z-o.pos.z)*(p.pos.z-o.pos.z) < 1.0){ crashed.push({ p, by:o, why:'bike' }); break; }
       }
     }
     if(crashed.length){
@@ -1016,6 +1019,8 @@ export class BikeLine {
       if(alive.length<=1) this._end();
     }
   }
+  /** Spuren der Gecrashten werden nach kurzer Zeit harmlos */
+  _spurenWeg(){ for(const p of this.players) if(!p.alive && !p.trail.gone && this.t-p.outT>SPUR_T*0.45){ p.trail.gone = true; this._rebuildOcc(); } }
   _eliminate(p, by, why){
     if(!p.alive) return;
     p.alive = false; p.outT = this.t; p.boosting = false;
@@ -1025,20 +1030,20 @@ export class BikeLine {
     p.chip.classList.add('out'); p.tag.style.opacity = 0;
     this.audio.crash();
     this._explode(p);
-    const me = p.m.human!=null;
+    const me = hier(p);
     const reason = why==='ring' ? 'in die Wand gefahren' : why==='bike' ? `mit ${by?.m.name} zusammengestoßen` : by===p ? 'in die eigene Spur gefahren' : `von ${by?.m.name} abgeschnitten`;
     if(me){
       this._flash('#ff4d5e');
       if(getFx().shake) this._shake = 0.6;
       this._banner('Crash!', `${p.m.name}: ${reason}`, 1800);
-    } else if(neu('B3') && by?.m.human!=null && why==='trail'){
+    } else if(neu('B3') && by && hier(by) && why==='trail'){
       this._banner(`✂️ ${p.m.name} abgeschnitten!`, this.runden>1 ? '+1 Punkt' : null, 1500); sounds.perfect(); this._sparkle(by.pos, '#ffd23f', 12, 0.8);
     } else if(this._alive().length>1){
       this._banner(`${p.m.name} ist raus`, reason, 1100);
     }
-    // Spur zerfällt und wird nach kurzer Zeit harmlos
+    // Spur zerfällt (harmlos wird sie in _spurenWeg)
     const tr = p.trail;
-    this.fx.push({ obj:new THREE.Group(), t:0, life:1.3, update:(f)=>{ const u = f.t/f.life; trailFade(tr, 1-u, 1 - u*0.85); if(u>0.45 && !tr.gone){ tr.gone = true; this._rebuildOcc(); } if(u>=0.99) tr.mesh.visible = false; } });
+    this.fx.push({ obj:new THREE.Group(), t:0, life:SPUR_T, update:(f)=>{ const u = f.t/f.life; trailFade(tr, 1-u, 1 - u*0.85); if(u>=0.99) tr.mesh.visible = false; } });
   }
   _end(){
     const weiter = this.runde < this.runden;
