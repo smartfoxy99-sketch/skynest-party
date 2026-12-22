@@ -21,6 +21,7 @@ import * as THREE from 'three';
 import { buildCity } from '../city.js';
 import { createCharacter } from '../characters.js';
 import { neu, spielZeit, zeitlupe, zeitlupeAus, nxRoot, geisterLeiste, createEmotes, istTouch, geisterLook, geistTasten, geistFlugText, geistAktionText } from './neu.js';
+import { lage, hier, hier0, anzeige } from './netzlage.js';
 import { createZoom, hinterKopf } from './kamera.js';
 import { Begleitmusik } from './musik.js';
 import { showIntro, showPodium, isPodiumActive, pickAwards, getFx, announce } from './common.js';
@@ -465,7 +466,7 @@ export class GlassBridge {
       body.position.copy(pos); c.setSkin(m.skin); this.scene.add(body);
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.46, 36), new THREE.MeshBasicMaterial({ color:new THREE.Color(m.color).multiplyScalar(2.2), transparent:true, opacity:0.85, depthWrite:false }));
       ring.rotation.x = -Math.PI/2; this.scene.add(ring);
-      const tag = document.createElement('div'); tag.className = 'mg-tag' + (m.human!=null ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
+      const tag = document.createElement('div'); tag.className = 'mg-tag' + (hier({ m }) ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
       const chip = document.createElement('div'); chip.className = 'mg-chip'; chip.style.setProperty('--c', m.color);
       const dot = document.createElement('i'); const nm = document.createElement('span'); nm.textContent = m.name; chip.append(dot, nm); this.hud.chips.append(chip);
       const L = this.level;
@@ -479,11 +480,11 @@ export class GlassBridge {
     });
     for(const p of this.players) p.sup = this._support(p.pos.x, p.pos.z);
     // Sprung-Vorschau für Menschen: Ring auf dem Ziel des nächsten Sprungs
-    for(const p of this.players) if(p.m.human!=null){
+    anzeige(()=>{ for(const p of this.players) if(hier(p)){
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.4, 40), new THREE.MeshBasicMaterial({ color:new THREE.Color(p.m.color).multiplyScalar(2.2), transparent:true, opacity:0.7, depthWrite:false, depthTest:false }));
       ring.rotation.x = -Math.PI/2; ring.renderOrder = 9; ring.visible = false; this.scene.add(ring);
       p.aim = ring;
-    }
+    } });
     this.players.forEach((p,i)=>setTimeout(()=>{ if(!this.active) return; this._beam(p.pos, p.m.color); p.c.show(); }, 250 + i*160));
     // Titelbildschirm mit Countdown
     this._abort = new AbortController();
@@ -698,7 +699,7 @@ export class GlassBridge {
     p.alive = false; p.outT = 0; p.outAt = this.t; p.why = why;
     this.out.push(p);
     p.chip.classList.add('out'); p.tag.style.display = 'none';
-    if(p.m.human!=null){ try{ if(document.pointerLockElement && why!=='fall') document.exitPointerLock(); }catch(e){} }
+    if(hier(p)){ try{ if(document.pointerLockElement && why!=='fall') document.exitPointerLock(); }catch(e){} }
   }
   _finish(p){
     if(p.done) return;
@@ -708,7 +709,7 @@ export class GlassBridge {
     this.sfx.goal(); this._sparkle(p.pos, '#ffd23f', 16); p.c.cheer();
     if(this.places.length===1) zeitlupe(0.6, 0.35);
     const n = this.places.length;
-    if(p.m.human!=null || n===1) this._banner(n===1 ? `🏁 ${p.m.name} ist zuerst im Ziel!` : `🏁 ${p.m.name}: Platz ${n}`, null, 1600);
+    if(hier(p) || n===1) this._banner(n===1 ? `🏁 ${p.m.name} ist zuerst im Ziel!` : `🏁 ${p.m.name}: Platz ${n}`, null, 1600);
   }
 
   // ---------- Eingaben ----------
@@ -919,7 +920,7 @@ export class GlassBridge {
         // Glückssträhne (G4)
         p.st.serie++; p.st.best = Math.max(p.st.best, p.st.serie);
         if(neu('G4') && p.st.serie >= (p.m.human!=null ? 2 : 3)){
-          this._banner(p.m.human!=null ? `🍀 ${p.st.serie}× richtig geraten!` : `🍀 ${p.m.name} hat eine Glückssträhne!`, p.m.human!=null ? null : `${p.st.serie}× richtig geraten`, 1100);
+          this._banner(hier(p) ? `🍀 ${p.st.serie}× richtig geraten!` : `🍀 ${p.m.name} hat eine Glückssträhne!`, hier(p) ? null : `${p.st.serie}× richtig geraten`, 1100);
           for(let i=0;i<Math.min(4,p.st.serie);i++) this.sfx.tone(880*Math.pow(1.19,i), 0.18, { type:'triangle', vol:0.1, delay:0.1+i*0.08 });
           this.emotes?.bot(p, 3, 0.8, 0.2);
         }
@@ -940,7 +941,7 @@ export class GlassBridge {
       if(p.standAuf!==pn){ p.standAuf = pn; p.standT = 0; }
       const vor = p.standT; p.standT += dt;
       if(p.standT>MUEDE_WARN) pn.muede = Math.max(pn.muede, (p.standT-MUEDE_WARN)/(MUEDE_T-MUEDE_WARN));
-      if(vor<MUEDE_WARN && p.standT>=MUEDE_WARN){ this.sfx.crack(); if(p.m.human!=null) this._banner('Das Glas gibt nach!', 'Spring weiter, sonst kippt die Platte', 1600); }
+      if(vor<MUEDE_WARN && p.standT>=MUEDE_WARN){ this.sfx.crack(); if(hier(p)) this._banner('Das Glas gibt nach!', 'Spring weiter, sonst kippt die Platte', 1600); }
       if(p.standT>=MUEDE_T && !(pn.kippT>0)){ pn.kippT = KIPP_T; p.standT = 0; this.sfx.crack(); this.sfx.shatter();
         for(const o of this.players) if(o.state==='ground' && o.sup?.panel===pn){ o.state = 'air'; o.vel.set(0,0,0); o.pos.y = -0.01; o.muede = true; } }
     }
@@ -982,7 +983,7 @@ export class GlassBridge {
     const l = this._unfinished(), z = l.length ? Math.max(...l.map(o=>o.pos.z)) : 0;
     p.state = 'geist'; p.vel.set(0,0,0); p.pos.set(0, GEIST_H, THREE.MathUtils.clamp(z - 1.5, -PLAT_D, this.zGoal)); p.face = 0; p.geistT = 0; p.hoehe = GEIST_H;
     p.body.rotation.set(0,0,0); p.geist = geisterLook(p.c.root, '#9fe8ff', 0.72); p.c.show();
-    if(p.m.human===0){
+    if(hier0(p)){
       this.camYaw = 0; this.camPitch = 0.5; this._head = null; this.zoom.mindestens(9); this.hud?.root.querySelectorAll('.mg-btn').forEach(b=>b.textContent = 'TIPP');
       this._banner('Du bist ein Geist!', istTouch() ? 'Flieg frei herum. Grüne Felder halten' : `${geistFlugText()}. ${geistAktionText()}: Tipp geben`, 3200);
     } else if(p.m.human===1) this._banner(`${p.m.name} ist ein Geist!`, `${geistFlugText(1)}. ${geistAktionText(1)}: Tipp geben`, 3200);
@@ -1025,8 +1026,8 @@ export class GlassBridge {
     if(r!==this._tippReihe){ this._tippReihe = r; const b = this.players.filter(p=>p.bot && !p.alive && p.outT>1.5); this._tippBot = r>=0 && b.length && Math.random()<0.75 ? { p:b[(Math.random()*b.length)|0], t:0.5+Math.random()*0.9 } : null; }
     if(this._tippBot && r>=0 && (this._tippBot.t -= dt)<=0){ const row = this.bridge.rowsArr[r], gut = row[0].safe ? 0 : 1; this._geistTipp(this._tippBot.p, row[Math.random()<TIPP_EHRLICH ? gut : 1-gut]); this._tippBot = null; }
     // Menschen als Geister
-    const geister = this.players.filter(p=>p.geist), run = this.phase==='run';
-    const gruen = run && geister.length>0 && !this.players.some(p=>p.m.human!=null && p.alive && !p.done);
+    const geister = this.players.filter(p=>p.geist && hier(p)), run = this.phase==='run';
+    const gruen = run && geister.length>0 && !this.players.some(p=>hier(p) && p.alive && !p.done);
     this._gruenZeigen(gruen);
     if(!geister.length || !run){ this.leiste.weg(); return; }
     const ich = geister[0], f = this._feldUnter(ich), taste = istTouch() ? 'TIPP' : geistAktionText(ich.m.human);
@@ -1040,8 +1041,8 @@ export class GlassBridge {
     this.sfx.fall();
     this._out(p, 'fall');
     this.emotes?.menge(p.muede ? 0 : 2, p, 0.25);
-    if(p.m.human!=null) zeitlupe(0.55, 0.35);
-    if(p.m.human!=null){ this._flash('#ff3d3d'); this._banner('Abgestürzt!', p.muede ? 'Zu lange gewartet, die Platte ist gekippt' : `Du kamst bis Reihe ${Math.max(0,p.maxRow+1)}`, 2200); }
+    if(p.m.human!=null && !lage.runde) zeitlupe(0.55, 0.35);
+    if(hier(p)){ this._flash('#ff3d3d'); this._banner('Abgestürzt!', p.muede ? 'Zu lange gewartet, die Platte ist gekippt' : `Du kamst bis Reihe ${Math.max(0,p.maxRow+1)}`, 2200); }
     else if(this.phase==='run') this._banner(`💨 ${p.m.name} stürzt ab!`, null, 1100);
   }
   _break(pn, quiet=false){

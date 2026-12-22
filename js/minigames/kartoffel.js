@@ -18,6 +18,7 @@ import { buildCity } from '../city.js';
 import { createCharacter } from '../characters.js';
 import { showIntro, showPodium, isPodiumActive, announce, announceOne, getFx, sounds, pickAwards } from './common.js';
 import { neu, leise, spielZeit, zeitlupe, zeitlupeAus, nxRoot, geisterLeiste, geisterLook, geistTasten, geistFlugText, geistAktionText, createEmotes, istTouch } from './neu.js';
+import { lage, hier, hier0, anzeige } from './netzlage.js';
 import { ActionMusik } from './actionmusik.js';
 import { createZoom, hinterKopf } from './kamera.js';
 
@@ -611,7 +612,7 @@ export class HotPotato {
       this.scene.add(body);
       const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color:new THREE.Color(m.color).multiplyScalar(2.2), transparent:true, opacity:0.85, depthWrite:false }));
       ring.rotation.x = -Math.PI/2; this.scene.add(ring);
-      const tag = document.createElement('div'); tag.className = 'mg-tag' + (m.human!=null ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
+      const tag = document.createElement('div'); tag.className = 'mg-tag' + (hier({ m }) ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
       const chip = document.createElement('div'); chip.className = 'mg-chip'; chip.style.setProperty('--c', m.color);
       const dot = document.createElement('i'); const nm = document.createElement('span'); nm.textContent = m.name; chip.append(dot, nm); this.hud.chips.append(chip);
       return {
@@ -629,7 +630,7 @@ export class HotPotato {
     this.players.forEach((p,i)=>setTimeout(()=>{ if(!this.active) return; p.c.show(); this._beam(p.pos, p.m.color); this.sfx.tone(300+i*60,0.35,{type:'sine',vol:0.12,slide:3}); }, 300+i*180));
     addEventListener('keydown', this._onKey); addEventListener('keyup', this._onKey);
     this.zoom.an();
-    const me = this.players.find(q=>q.m.human===0);
+    const me = this.players.find(hier0);
     this.camYaw = me ? Math.atan2(-me.pos.x, -me.pos.z) : 0; this.camPitch = 0.45;
     this.mouse = { x:0, y:0, click:false };
     addEventListener('mousedown', this._onMouse); addEventListener('mousemove', this._onMouse);
@@ -779,7 +780,7 @@ export class HotPotato {
   _perfect(p){
     p.stats.perfect++;
     p.boostT = Math.max(p.boostT, 0.9);
-    if(p.m.human!=null || Math.random()<0.5) sounds.perfect();
+    anzeige(()=>{ if(hier(p) || Math.random()<0.5) sounds.perfect(); });
     this._sparkle(p.pos, '#7dfcff', 10, 0.6);
     if(!this.hud || !this._cam) return;
     this._w.set(p.pos.x, p.y + 3.2, p.pos.z).project(this._cam);
@@ -862,7 +863,7 @@ export class HotPotato {
     p.chip.classList.add('out'); p.tag.style.opacity = 0;
     const alive = this._alive();
     this.emotes?.menge(0, p, 0.3);
-    if(alive.length<=1) zeitlupe(1.0, 0.25); else if(p.m.human!=null) zeitlupe(0.5, 0.35);
+    if(alive.length<=1) zeitlupe(1.0, 0.25); else if(p.m.human!=null && !lage.runde) zeitlupe(0.5, 0.35);
     if(alive.length<=1){
       this.phase = 'end'; this.phaseT = 0; this._resultShown = false;
       const w = alive[0];
@@ -1120,7 +1121,7 @@ export class HotPotato {
     p.c.show(); p.stats.eis = 0;
     p.chip.classList.remove('hot'); p.tag.textContent = '👻 ' + p.m.name; p.tag.classList.remove('hot');
     this._sparkle(V(p.pos.x, 2, p.pos.z), '#9fe8ff', 14, 0.9);
-    if(p.m.human===0){
+    if(hier0(p)){
       this.camYaw = Math.atan2(-p.pos.x, -p.pos.z); this._head = null;
       this._banner('Du bist ein Geist!', istTouch() ? 'Knopf unten: Eispfütze legen' : `${geistFlugText()}. ${geistAktionText()}: Eispfütze legen`, 3200);
       if(istTouch()) this.geistBar?.knoepfe([['❄️ Eispfütze', ()=>this._legEis(p)]]);
@@ -1139,10 +1140,14 @@ export class HotPotato {
   _eisWeg(e){ e.grp.parent?.remove(e.grp); e.mats.forEach(m=>m.dispose()); }
   _aufEis(p){
     for(const e of this.pfuetzen) if(e.t>EIS_REIF && Math.hypot(p.pos.x-e.x, p.pos.z-e.z) < EIS_R){
-      if(!e.opfer.has(p) && p.vel.lengthSq()>9){ e.opfer.add(p); e.von.stats.eis = (e.von.stats.eis||0)+1; this.sfx.tone(900, 0.25, { type:'triangle', vol:0.08, slide:1.8 }); if(p.m.human===0) this._banner('Rutschig!', `Eis von ${e.von.m.name}`, 900); }
+      if(!e.opfer.has(p) && p.vel.lengthSq()>9){ e.opfer.add(p); e.von.stats.eis = (e.von.stats.eis||0)+1; this.sfx.tone(900, 0.25, { type:'triangle', vol:0.08, slide:1.8 }); if(hier0(p)) this._banner('Rutschig!', `Eis von ${e.von.m.name}`, 900); }
       return true;
     }
     return false;
+  }
+  _geistEingabe(p){
+    const set = p.m.human, tipp = set===0 && (this.mouse.click || this.touch.dash || this.touch.thr), G = geistTasten(this.keys, set, this.players.some(o=>o.m.human===1));
+    return { ...this._humanInput(p), dash:tipp || G.aktion, hoch:G.hoch };
   }
   _stepGeister(dt){
     for(let i=this.pfuetzen.length-1;i>=0;i--){
@@ -1162,10 +1167,7 @@ export class HotPotato {
         if(o) g.ziel.set(o.pos.x + o.vel.x*0.6 + g.off, 0, o.pos.z + o.vel.z*0.6 + g.off*0.5);
         const dx = g.ziel.x-p.pos.x, dz = g.ziel.z-p.pos.z, l = Math.hypot(dx,dz); inp = l>0.6 ? { x:dx/l*0.75, z:dz/l*0.75 } : { x:0, z:0 };
         if(l<2 && g.cd<-1.5 && Math.random()<dt*0.8) inp.dash = true;
-      } else {
-        const set = p.m.human, tipp = set===0 && (this.mouse.click || this.touch.dash || this.touch.thr), G = geistTasten(this.keys, set, this.players.some(o=>o.m.human===1));
-        inp = this._humanInput(p); inp.dash = tipp || G.aktion; hoch = G.hoch;
-      }
+      } else { inp = this._geistEingabe(p); hoch = inp.hoch; }
       const k = 1 - Math.exp(-dt*5);
       p.vel.x += (inp.x*GEIST_SPEED - p.vel.x)*k; p.vel.z += (inp.z*GEIST_SPEED - p.vel.z)*k;
       p.pos.x += p.vel.x*dt; p.pos.z += p.vel.z*dt;
@@ -1177,7 +1179,7 @@ export class HotPotato {
       p.body.rotation.x = Math.min(0.5, Math.hypot(p.vel.x,p.vel.z)*0.05); p.body.rotation.z = 0;
       p.body.position.set(p.pos.x, g.h*Math.min(1, g.t*1.5) + Math.sin(this.t*2.4 + p.pos.x)*0.18, p.pos.z);
       p.ring.visible = true; p.ring.position.set(p.pos.x, 0.05, p.pos.z); p.ring.material.opacity = 0.35;
-      if(p.m.human===0 && this.phase!=='end') this.geistBar?.zeige('👻 Geist', g.cd>0 ? 'Eispfütze lädt …' : (istTouch() ? 'Eispfütze bereit!' : `${geistAktionText()}: Eispfütze legen · ${geistFlugText()}`), 1 - g.cd/EIS_CD);
+      if(hier0(p) && this.phase!=='end') this.geistBar?.zeige('👻 Geist', g.cd>0 ? 'Eispfütze lädt …' : (istTouch() ? 'Eispfütze bereit!' : `${geistAktionText()}: Eispfütze legen · ${geistFlugText()}`), 1 - g.cd/EIS_CD);
     }
   }
   /** Leuchtender Umriss einer Figur (für den Stromausfall): jedes Teil bekommt eine leicht aufgeblähte Rückseite in Spielerfarbe */

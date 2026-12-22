@@ -22,7 +22,8 @@ import { buildCity } from '../city.js';
 import { createCharacter } from '../characters.js';
 import { showIntro, showPodium, announceOne, getFx, pickAwards } from './common.js';
 import { zeigeTafel, TAFEL_ZEIT } from './tafel.js';
-import { neu, leise, spielZeit, zeitlupe, zeitlupeAus, nxRoot, geisterLeiste, geisterLook, geistTasten, geistFlugText, geistAktionText, createEmotes, istTouch } from './neu.js';
+import { neu, leise, spielZeit, zeitlupe, zeitlupeAus, nxRoot, geisterLeiste, geisterLook, geistTasten, geistFlugText, geistAktionText, createEmotes, istTouch, gemischt } from './neu.js';
+import { hier, hier0 } from './netzlage.js';
 import { ActionMusik } from './actionmusik.js';
 import { createZoom, hinterKopf } from './kamera.js';
 
@@ -359,7 +360,7 @@ function buildFloe(R){
   const data = new Float32Array(cells.length*4), tex = new THREE.DataTexture(data, cells.length, 1, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true;
   // Karte „wo ist gerade Eis“, weichgezeichnet: daraus macht das Wasser Schaumsaum und helles Ufer
   const MN = 96, mId = new Int16Array(MN*MN), mSoll = new Float32Array(MN*MN), mIst = new Float32Array(MN*MN), mTmp = new Float32Array(MN*MN), mData = new Uint8Array(MN*MN), maske = new THREE.DataTexture(mData, MN, MN, THREE.RedFormat); maske.magFilter = maske.minFilter = THREE.LinearFilter;
-  { const mitte = (x,z)=>{ let b = null, d0 = 1e9; for(const s of sites){ const d = (s.x-x)**2+(s.z-z)**2; if(d<d0){ d0 = d; b = s; } } return d0<6 ? b?.cell : null; }; for(let j=0;j<MN;j++) for(let i=0;i<MN;i++){ const c = mitte(((i+0.5)/MN*2-1)*MASKE, ((j+0.5)/MN*2-1)*MASKE); mId[j*MN+i] = c ? c.id : -1; } }
+  { const mitte = (x,z)=>{ let b = null, d0 = 1e9; for(const s of sites){ const d = (s.x-x)*(s.x-x)+(s.z-z)*(s.z-z); if(d<d0){ d0 = d; b = s; } } return d0<6 ? b?.cell : null; }; for(let j=0;j<MN;j++) for(let i=0;i<MN;i++){ const c = mitte(((i+0.5)/MN*2-1)*MASKE, ((j+0.5)/MN*2-1)*MASKE); mId[j*MN+i] = c ? c.id : -1; } }
   let mStand = -1, mRest = 0;
   const maskeNeu = ()=>{
     for(let i=0;i<mId.length;i++) mSoll[i] = mId[i]>=0 && cells[mId[i]].zustand<2 ? 1 : 0;
@@ -412,7 +413,7 @@ function buildFloe(R){
   const F = {
     R, cells, mesh, start:cells.length, u, maske,
     /** Platte unter einem Punkt (egal ob noch da), oder null über offenem Wasser */
-    unter(x, z){ let b = null, bd = 1e9; for(const s of sites){ const d = (s.x-x)**2+(s.z-z)**2; if(d<bd){ bd = d; b = s; } } return b && bd < 6 ? b.cell : null; },
+    unter(x, z){ let b = null, bd = 1e9; for(const s of sites){ const d = (s.x-x)*(s.x-x)+(s.z-z)*(s.z-z); if(d<bd){ bd = d; b = s; } } return b && bd < 6 ? b.cell : null; },
     fest(x, z){ const c = F.unter(x,z); return !!c && c.zustand<2; },
     /** Hält das Eis eine Figur? Etwas großzügig, damit man an der Kante nicht unfair abstürzt */
     traegt(x, z){ return F.fest(x,z) || F.fest(x+0.24,z) || F.fest(x-0.24,z) || F.fest(x,z+0.24) || F.fest(x,z-0.24); },
@@ -579,7 +580,7 @@ export class IceFloe {
       const c = createCharacter(m.color), body = new THREE.Group(); body.rotation.order = 'YXZ'; body.scale.setScalar(CHAR_SCALE); body.add(c.root); body.position.set(x,0,z);
       const face = Math.atan2(-x,-z); body.rotation.y = face; c.setSkin(m.skin); this.deck.add(body);
       const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color:new THREE.Color(m.color).multiplyScalar(2), transparent:true, opacity:0.9, depthWrite:false })); ring.rotation.x = -Math.PI/2; ring.position.set(x,0.03,z); this.deck.add(ring);
-      const tag = document.createElement('div'); tag.className = 'mg-tag'+(m.human!=null ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
+      const tag = document.createElement('div'); tag.className = 'mg-tag'+(hier({ m }) ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
       const chip = document.createElement('div'); chip.className = 'mg-chip'; chip.style.setProperty('--c', m.color); const dot = document.createElement('i'), nm = document.createElement('span'); nm.textContent = m.name; const pkt = document.createElement('b'); pkt.textContent = punkte; if(this.runden<2) pkt.hidden = true; chip.append(dot,nm,pkt); this.hud.chips.append(chip);
       return { m, c, body, ring, tag, chip, pkt, punkte, siege, vorher, plus, platz, bot:m.human==null, pos:V(x,0,z), vel:V(0,0,0), y:0, vy:0, face, alive:true, faellt:false, geist:null, weg:0,
         druck:false, will:0, cd:0, jumpCd:0, stun:0, armT:0, schutz:0, von:null, vonT:0, moving:false, gen:0,
@@ -607,7 +608,7 @@ export class IceFloe {
     clearTimeout(this._bannerT); this.hud.banner.classList.add('hidden'); const zwei = this.players.some(p=>p.m.human===1);
     this.hud.root.classList.add('tafel'); if(this.nx) this.nx.style.display = 'none';
     this.tafel = zeigeTafel({ root:this.hud.root, titel:'Punktestand', runde:this.runde, runden:this.runden, farbe:'#6fd8ff',
-      zeilen:this._stand().map(p=>({ id:p.m.id, name:p.m.name, color:p.m.color, skin:p.m.skin, ich:p.bot ? false : zwei ? 'P'+(p.m.human+1) : true, vorher:p.vorher, plus:p.plus, punkte:p.punkte })) });
+      zeilen:this._stand().map(p=>({ id:p.m.id, name:p.m.name, color:p.m.color, skin:p.m.skin, ich:!hier(p) ? false : zwei ? 'P'+(p.m.human+1) : true, vorher:p.vorher, plus:p.plus, punkte:p.punkte })) });
   }
   _naechsteRunde(){
     const liste = this.players.map(p=>({ m:p.m, punkte:p.punkte, siege:p.siege, vorher:p.vorher, plus:p.plus, platz:p.platz, stats:p.stats }));
@@ -702,7 +703,7 @@ export class IceFloe {
     if(this.evT<=0 && u<1.05){
       const laeuft = a=>this.hz.some(h=>h.art===a), moegl = ['sturm','pingu','loch','zapfen','wal'].filter(a=>a!==this.evLetzt && !laeuft(a) && !(a==='wal' && (this.evNr<2 || laeuft('sturm'))) && !(a==='sturm' && laeuft('wal')) && !(a==='loch' && F.n<18));
       // die ersten drei Ereignisse stellen Loch, Sturm und Pinguin einmal vor
-      const erst = this.evNr===0 ? (this._erst = ['sturm','pingu','loch'].sort(()=>Math.random()-0.5)) : this._erst;
+      const erst = this.evNr===0 ? (this._erst = gemischt(['sturm','pingu','loch'])) : this._erst;
       const a = this.evNr<3 && moegl.includes(erst[this.evNr]) ? erst[this.evNr] : pick(moegl);
       if(a) this._ereignis(a); this.evLetzt = a; this.evNr++;
       this.evT = 7.5 - Math.min(1,u)*2.6 + Math.random();
@@ -724,7 +725,7 @@ export class IceFloe {
     } else if(art==='pingu'){
       const n = this.spiel>this.T*0.6 ? 3 : this.spiel>this.T*0.3 ? 2 : 1; h.bahnen = [];
       for(let i=0;i<n;i++){
-        const z = pick(opfer), a = rnd(0, Math.PI*2), dx = Math.cos(a), dz = Math.sin(a), px = z.pos.x+rnd(-0.7,0.7), pz = z.pos.z+rnd(-0.7,0.7), q = px*-dz+pz*dx, L = Math.sqrt(Math.max(4,(F.R+1)**2-q*q));   // q = Abstand der Bahn von der Mitte
+        const z = pick(opfer), a = rnd(0, Math.PI*2), dx = Math.cos(a), dz = Math.sin(a), px = z.pos.x+rnd(-0.7,0.7), pz = z.pos.z+rnd(-0.7,0.7), q = px*-dz+pz*dx, L = Math.sqrt(Math.max(4,(F.R+1)*(F.R+1)-q*q));   // q = Abstand der Bahn von der Mitte
         const o = new THREE.Mesh(this.arena.pg, this.arena.pm); o.castShadow = true; o.rotation.order = 'YXZ'; o.scale.setScalar(1.35); o.visible = false; this.deck.add(o);
         const bm = this._bahnMat(), b = new THREE.Mesh(new THREE.PlaneGeometry(1.9, L*2), bm); b.rotation.order = 'YXZ'; b.rotation.set(-Math.PI/2, Math.atan2(dx,dz)+Math.PI, 0); b.position.set(-dz*q, 0.035, dx*q); bm.uniforms.uL.value = L*2; this.deck.add(b);
         h.objs.push(o, b); h.bahnen.push({ dx, dz, cx:-dz*q, cz:dx*q, L, o, b, warte:i*0.55, s:-L-6, ab:new Set(), y:0 });
@@ -780,7 +781,7 @@ export class IceFloe {
       b.y += (ziel-b.y)*Math.min(1, dt*14); if(b.s>b.L+3.2 && !b.platsch){ b.platsch = true; this._spritzer(x, z, 0.8); this.sfx.puff(); }
       b.o.position.set(x-b.dx*0.8, b.y+0.55, z-b.dz*0.8); b.o.rotation.set(Math.PI/2-(aussen>0 && b.s>0 ? -aussen*0.12 : 0), Math.atan2(b.dx,b.dz), 0); b.o.rotation.z = Math.sin(this.t*13)*0.12;
       if(eis && Math.random()<dt*26) this._staub(x-b.dx, z-b.dz, '#ffffff');
-      for(const p of this.players){ if(!p.alive || p.faellt || b.ab.has(p) || p.y>b.y+0.85) continue; const rx = p.pos.x-x, rz = p.pos.z-z; if(rx*rx+rz*rz<1.25*1.25){ b.ab.add(p); const s = Math.sign(rx*-b.dz+rz*b.dx)||1; this._stoss(p, b.dx*PINGU_STOSS-b.dz*s*2.4, b.dz*PINGU_STOSS+b.dx*s*2.4, 0.36, 2.6); p.stats.pingu++; p.grund = 'pingu'; this.sfx.hit(0.8); this.sfx.quak(); this._funken(p.pos, '#ffffff', 12); if(p.m.human!=null) this.shake = 0.6; this.emotes?.bot(p, 2, 0.7); } }
+      for(const p of this.players){ if(!p.alive || p.faellt || b.ab.has(p) || p.y>b.y+0.85) continue; const rx = p.pos.x-x, rz = p.pos.z-z; if(rx*rx+rz*rz<1.25*1.25){ b.ab.add(p); const s = Math.sign(rx*-b.dz+rz*b.dx)||1; this._stoss(p, b.dx*PINGU_STOSS-b.dz*s*2.4, b.dz*PINGU_STOSS+b.dx*s*2.4, 0.36, 2.6); p.stats.pingu++; p.grund = 'pingu'; this.sfx.hit(0.8); this.sfx.quak(); this._funken(p.pos, '#ffffff', 12); if(hier(p)) this.shake = 0.6; this.emotes?.bot(p, 2, 0.7); } }
     }
     return alle;
   }
@@ -793,7 +794,7 @@ export class IceFloe {
       if(t>=ZAPFEN_WARN){
         z.fertig = true; z.ring.visible = z.voll.visible = z.o.visible = false; this.sfx.rumms(); this.sfx.crack(); this._funken({ x:z.x, y:0, z:z.z }, '#bfe9ff', 22, 1.1); this._welle(z.x, z.z, '#bfe9ff', ZAPFEN_R);
         const c = this.floe.unter(z.x, z.z); if(c && c.zustand===0) this._brechen([c], 1.1); else if(!c || c.zustand>1) this._spritzer(z.x, z.z, 1);
-        for(const p of this.players){ if(!p.alive || p.faellt || p.y>1.6) continue; const dx = p.pos.x-z.x, dz = p.pos.z-z.z, d = Math.hypot(dx,dz); if(d<ZAPFEN_R+0.2){ const k = d>0.05 ? 1/d : 0, s = 7.5-d*1.1; this._stoss(p, dx*k*s, dz*k*s, d<1 ? 0.6 : 0.3, 3); p.grund = 'zapfen'; if(p.m.human!=null) this.shake = 0.7; } }
+        for(const p of this.players){ if(!p.alive || p.faellt || p.y>1.6) continue; const dx = p.pos.x-z.x, dz = p.pos.z-z.z, d = Math.hypot(dx,dz); if(d<ZAPFEN_R+0.2){ const k = d>0.05 ? 1/d : 0, s = 7.5-d*1.1; this._stoss(p, dx*k*s, dz*k*s, d<1 ? 0.6 : 0.3, 3); p.grund = 'zapfen'; if(hier(p)) this.shake = 0.7; } }
         const me = this._me(); if(me && Math.hypot(me.pos.x-z.x, me.pos.z-z.z)<7) this.shake = Math.max(this.shake, 0.4);
       }
     }
@@ -898,7 +899,7 @@ export class IceFloe {
       if(d>0.6 && Math.abs(winkel(Math.atan2(dx,dz)-p.face))>PUSH_W) continue;
       let ux = fx*1.5+dx/(d||1), uz = fz*1.5+dz/(d||1); const l = Math.hypot(ux,uz)||1, S = o.schutz>0 ? 0.5 : 1; ux*=S/l; uz*=S/l; o.schutz = SCHUTZ;
       this._stoss(o, ux*PUSH, uz*PUSH, STUN, 2); o.von = p; o.vonT = 4; o.grund = 'schubs'; n++; p.stats.treffer++;
-      this._funken(o.pos, p.m.color, 14); if(o.m.human===0 || p.m.human===0) this.shake = Math.max(this.shake, 0.5);
+      this._funken(o.pos, p.m.color, 14); if(hier0(o) || hier0(p)) this.shake = Math.max(this.shake, 0.5);
     }
     if(n){ this.sfx.hit(0.5); this._welle((p.pos.x+fx*1.2), p.pos.z+fz*1.2, p.m.color, 1.4); p.vel.x -= fx*1.6; p.vel.z -= fz*1.6; }
   }
@@ -935,9 +936,9 @@ export class IceFloe {
   _raus(p){
     p.alive = false; p.weg = 0; this.out.push(p); this._spritzer(p.pos.x, p.pos.z, 1.3); this.sfx.splash(); p.c.hide(); p.ring.visible = false; p.chip.classList.add('out'); this.arena.jubel = 1.6;
     const k = p.vonT>0 && p.von && p.von!==p ? p.von : null;
-    if(k){ k.stats.kicks++; this._feed(`${k.m.name} schubst ${p.m.name} ins Wasser`, k.m.color); if(k.m.human!=null) this._banner('Platsch!', `Du hast ${p.m.name} erwischt`, 1300); this.emotes?.bot(k, 0, 0.6); }
+    if(k){ k.stats.kicks++; this._feed(`${k.m.name} schubst ${p.m.name} ins Wasser`, k.m.color); if(hier(k)) this._banner('Platsch!', `Du hast ${p.m.name} erwischt`, 1300); this.emotes?.bot(k, 0, 0.6); }
     else this._feed(p.grund==='pingu' && p.stats.pingu ? `${p.m.name} wurde vom Pinguin abgeräumt` : `${p.m.name} ist ins Wasser gerutscht`, p.m.color);
-    if(p.m.human!=null){ this._banner('Platsch!', k ? `${k.m.name} hat dich geschubst` : 'Du bist im Wasser', 1500); this.shake = 0.7; }
+    if(hier(p)){ this._banner('Platsch!', k ? `${k.m.name} hat dich geschubst` : 'Du bist im Wasser', 1500); this.shake = 0.7; }
     const rest = this._alive(); if(rest.length<=1 && this.phase==='play'){
       zeitlupe(0.9, 0.3); this.phase = 'end'; this.phaseT = 0; const w = rest[0]; this.hz.forEach(h=>this._hzWeg(h)); this.hz = []; this.arena.wal.visible = false; this.arena.jubel = 6;
       for(const c of this.floe.cells) if(c.zustand===1) c.zustand = 0;   // nichts bricht mehr unter dem Sieger weg
@@ -950,7 +951,7 @@ export class IceFloe {
   _werdeGeist(p){
     p.body.rotation.set(0,p.face,0); p.body.visible = true; p.vel.set(0,0,0); const r = Math.hypot(p.pos.x,p.pos.z)||1, R = this.floe.R+1.5; p.pos.x *= Math.min(1,R/r); p.pos.z *= Math.min(1,R/r); p.y = 0;
     p.geist = { cd:1.2, h:3.4, t:0, mats:geisterLook(p.c.root), a:Math.atan2(p.pos.z,p.pos.x), dreh:Math.random()<0.5 ? 1 : -1, held:true }; p.c.show(); p.tag.textContent = '👻 '+p.m.name; this._funken({ x:p.pos.x, y:2, z:p.pos.z }, '#9fe8ff', 12);
-    if(p.m.human===0){ this.camYaw = Math.atan2(-p.pos.x,-p.pos.z); this.camPitch = 0.5; this._head = null; this.zoom.mindestens(6); this._banner('Du bist ein Geist!', istTouch() ? 'SCHUBS wirft Schneebälle' : `${geistFlugText()}. ${geistAktionText()}: Schneeball werfen`, 3200); }
+    if(hier0(p)){ this.camYaw = Math.atan2(-p.pos.x,-p.pos.z); this.camPitch = 0.5; this._head = null; this.zoom.mindestens(6); this._banner('Du bist ein Geist!', istTouch() ? 'SCHUBS wirft Schneebälle' : `${geistFlugText()}. ${geistAktionText()}: Schneeball werfen`, 3200); }
     else if(p.m.human===1) this._banner(`${p.m.name} ist ein Geist!`, `${geistFlugText(1)}. ${geistAktionText(1)}: Schneeball werfen`, 3200);
   }
   _geist(p, dt){
@@ -974,13 +975,13 @@ export class IceFloe {
     const d = Math.hypot(p.pos.x,p.pos.z); if(d>24){ p.pos.x *= 24/d; p.pos.z *= 24/d; }
     if(p.armT<=0){ if(p.bot) p.face = Math.atan2(-p.pos.x,-p.pos.z); else if(p.vel.lengthSq()>0.6) p.face = Math.atan2(p.vel.x,p.vel.z); }
     p.body.rotation.y += winkel(p.face-p.body.rotation.y)*Math.min(1,dt*10); p.body.rotation.x = Math.min(0.45, Math.hypot(p.vel.x,p.vel.z)*0.04); p.body.position.set(p.pos.x, g.h*Math.min(1,g.t*1.6)+Math.sin(this.t*2.3+g.a)*0.15, p.pos.z);
-    if(p.m.human===0){ if(this.phase==='end') this.geistBar?.weg(); else this.geistBar?.zeige('👻 Geist', g.cd>0 ? 'Schneeball wird gerollt …' : istTouch() ? 'SCHUBS: Schneeball werfen' : `${geistAktionText()}: Schneeball · ${geistFlugText()}`, 1-Math.max(0,g.cd)/BALL_CD); }
+    if(hier0(p)){ if(this.phase==='end') this.geistBar?.weg(); else this.geistBar?.zeige('👻 Geist', g.cd>0 ? 'Schneeball wird gerollt …' : istTouch() ? 'SCHUBS: Schneeball werfen' : `${geistAktionText()}: Schneeball · ${geistFlugText()}`, 1-Math.max(0,g.cd)/BALL_CD); }
   }
   _zielWurf(p, g, o, streu){ const x = o.pos.x-p.pos.x, z = o.pos.z-p.pos.z, T = Math.max(0.25, Math.hypot(x,z,g.h)/BALL_V); return V((x+o.vel.x*T+rnd(-streu,streu))/T, (o.y+0.9-g.h-1+0.5*BALL_G*T*T)/T, (z+o.vel.z*T+rnd(-streu,streu))/T); }
   _baelle(dt){
     for(let i=this.balls.length-1;i>=0;i--){
       const b = this.balls[i], q = b.o.position; b.t += dt; b.v.y -= BALL_G*dt; q.addScaledVector(b.v, dt); let weg = b.t>4;
-      for(const o of this.players){ if(!o.alive || o.faellt) continue; if(Math.hypot(q.x-o.pos.x, q.z-o.pos.z)<0.85 && q.y>o.y-0.2 && q.y<o.y+2.4){ const l = Math.hypot(b.v.x,b.v.z)||1; this._stoss(o, b.v.x/l*BALL_STOSS, b.v.z/l*BALL_STOSS, 0.2, 1); o.von = b.p; o.vonT = 3; b.p.stats.baelle++; this._funken(o.pos, '#ffffff', 10); this.sfx.puff(); if(o.m.human===0) this.shake = 0.35; if(b.p.m.human===0) this._banner('Treffer!', o.m.name, 800); weg = true; break; } }
+      for(const o of this.players){ if(!o.alive || o.faellt) continue; if(Math.hypot(q.x-o.pos.x, q.z-o.pos.z)<0.85 && q.y>o.y-0.2 && q.y<o.y+2.4){ const l = Math.hypot(b.v.x,b.v.z)||1; this._stoss(o, b.v.x/l*BALL_STOSS, b.v.z/l*BALL_STOSS, 0.2, 1); o.von = b.p; o.vonT = 3; b.p.stats.baelle++; this._funken(o.pos, '#ffffff', 10); this.sfx.puff(); if(hier0(o)) this.shake = 0.35; if(hier0(b.p)) this._banner('Treffer!', o.m.name, 800); weg = true; break; } }
       if(!weg && q.y<0.1 && this.floe.fest(q.x,q.z)){ weg = true; this._funken({ x:q.x,y:-0.5,z:q.z }, '#ffffff', 6, 0.5); } else if(!weg && q.y<WASSER){ weg = true; this._spritzer(q.x,q.z,0.3); }
       if(weg){ b.o.parent?.remove(b.o); this.balls.splice(i,1); }
     }

@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { buildCity } from '../city.js';
 import { createCharacter } from '../characters.js';
 import { spielZeit, zeitlupe, zeitlupeAus, nxRoot, createEmotes, istTouch } from './neu.js';
+import { lage, hier } from './netzlage.js';
 import { createZoom, hinterKopf } from './kamera.js';
 import { modell, bodenMaterial, buehnenGlas, glanz, mitGlanz } from './huetchen-modell.js';
 import { zeigeTafel, TAFEL_ZEIT } from './tafel.js';
@@ -415,7 +416,7 @@ export class ShellGame {
       const start = plaetze[i];
       const c = createCharacter(m.color), body = new THREE.Group(); body.scale.setScalar(CHAR_SCALE); body.add(c.root); body.position.copy(start); c.setSkin(m.skin); this.scene.add(body);
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.4,0.54,40), new THREE.MeshBasicMaterial({ color:new THREE.Color(m.color).multiplyScalar(2.2), transparent:true, opacity:0.85, depthWrite:false })); ring.rotation.x = -Math.PI/2; this.scene.add(ring);
-      const tag = document.createElement('div'); tag.className = 'mg-tag'+(m.human!=null ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
+      const tag = document.createElement('div'); tag.className = 'mg-tag'+(hier({ m }) ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
       const chip = document.createElement('div'); chip.className = 'mg-chip'; chip.style.setProperty('--c', m.color); const nm = document.createElement('span'); nm.textContent = m.name; const pk = document.createElement('b'); pk.textContent = '0'; chip.append(document.createElement('i'), nm, pk); this.hud.chips.append(chip);
       return { m, c, body, ring, tag, chip, pk, bot:m.human==null, start, pos:start.clone(), vel:V(0,0,0), face:0, state:'da', moving:false, feld:-1, weg:false, seitT:0, ai:{}, punkte:0, zeit:0,
         st:{ richtig:0, fall:0 } };
@@ -517,7 +518,7 @@ export class ShellGame {
   /** Beim Auswählen sieht man nur sich selbst, damit niemand abgucken kann. (Zwei Menschen an einem Gerät: beide bleiben sichtbar.) */
   _verstecken(an){
     if(!this.players.some(p=>!p.bot)) return;
-    for(const p of this.players){ if(!p.bot || p.weg===an) continue; p.weg = an; p.body.visible = !an; if(an && p.state==='da') this._beam(p.pos, p.m.color); }
+    for(const p of this.players){ if((lage.runde ? hier(p) : !p.bot) || p.weg===an) continue; p.weg = an; p.body.visible = !an; if(an && p.state==='da') this._beam(p.pos, p.m.color); }
   }
   _wahlEnde(){
     this._zu('spannung'); this._verstecken(false); this.hud.uhr.classList.add('hidden'); this.ton.musik(false); this.ton.wirbel(SPANNUNG-0.05);
@@ -534,7 +535,7 @@ export class ShellGame {
       if(gut){ dabei++; p.gewinn = r.punkte; p.punkte += p.gewinn; p.st.richtig++; p.zeit += p.seitT; setTimeout(()=>{ if(this.active && p.state==='da') p.c.cheer(); }, 350); this.emotes?.bot(p, 3, 0.3, 0.5); }
       else if(p.feld>=0){ p.fallT = KLAPPE_AUF; this.emotes?.bot(p, 2, 0.35, KLAPPE_AUF-0.45); }
       p.chip.classList.add(gut ? 'gut' : 'schlecht'); p.pk.textContent = p.punkte;
-      if(!p.bot && !this._zwei()){
+      if(hier(p) && !this._zwei()){
         if(gut) this._banner('Richtig!', `+${p.gewinn} ${p.gewinn===1 ? 'Punkt' : 'Punkte'}`, 1700); else this._banner(p.feld<0 ? 'Kein Feld!' : 'Daneben!', `Die Kugel war unter Becher ${ziel+1}`, 1700);
         this._flash(gut ? '#4dff8c' : '#ff3d3d'); gut ? this.ton.richtig() : this.ton.daneben();
       }
@@ -545,7 +546,7 @@ export class ShellGame {
   _zeigeTafel(){
     this._zu('tafel'); this.camYaw = 0; const zwei = this._zwei();
     this.hud.tafel = zeigeTafel({ root:this.nx, titel:'Punktestand', runde:this.runde+1, runden:RUNDEN.length, farbe:this.r.css,
-      zeilen:this.ranking().map(e=>{ const p = this.players.find(q=>q.m.id===e.id); return { id:e.id, name:e.name, color:e.color, skin:p.m.skin, ich:p.m.human!=null && (zwei ? 'P'+(p.m.human+1) : true), vorher:p.punkte-(p.gewinn||0), plus:p.gewinn||0, punkte:p.punkte }; }) });
+      zeilen:this.ranking().map(e=>{ const p = this.players.find(q=>q.m.id===e.id); return { id:e.id, name:e.name, color:e.color, skin:p.m.skin, ich:hier(p) && (zwei ? 'P'+(p.m.human+1) : true), vorher:p.punkte-(p.gewinn||0), plus:p.gewinn||0, punkte:p.punkte }; }) });
     this.hud.banner.classList.add('hidden');
   }
   _ende(){
@@ -656,7 +657,7 @@ export class ShellGame {
   _step(dt){
     const frei = ['zeigen','mischen','wahl'].includes(this.phase), vorn = this.phase==='wahl' ? FELD.z1-0.05 : ZAUN_Z-0.25;
     for(const p of this.players){
-      if(p.fallT>0 && (p.fallT-=dt)<=0){ p.state = 'fall'; p.vel.set((Math.random()-0.5)*0.4,0,-0.5); p.st.fall++; if(!p.bot) this.ton.fall(); }
+      if(p.fallT>0 && (p.fallT-=dt)<=0){ p.state = 'fall'; p.vel.set((Math.random()-0.5)*0.4,0,-0.5); p.st.fall++; if(hier(p)) this.ton.fall(); }
       if(p.state==='fall'){ p.vel.y -= GRAV*dt; p.pos.addScaledVector(p.vel, dt); if(p.pos.y<-55){ p.state = 'weg'; p.c.hide(); } continue; }
       if(p.state!=='da') continue;
       const d = frei ? p.bot ? this._botDir(p, dt) : this._dir(p) : { x:0, z:0 }, k = 1-Math.exp(-dt*14);

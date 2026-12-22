@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { createCharacter } from '../characters.js';
 import { gemeinsameLautstaerke, serieEintragen, zeitlupeAus } from './neu.js';
+import { lage, anzeige } from './netzlage.js';
 
 // ---------- Münzen ----------
 export const COINS = [10, 7, 5];
@@ -77,7 +78,7 @@ export function announce(text){
 /** Zufällige Zeile aus einer Liste ansagen (nur Zeilen mit Aufnahme). {name} wird ersetzt. */
 export function announceOne(lines, vars={}){
   const have = lines.filter(l=>voiceLines.has(l));
-  const l = have[(Math.random()*have.length)|0]; if(!l) return false;
+  const l = have[(anzeige(Math.random)*have.length)|0]; if(!l) return false;
   return announce(l.replace(/\{(\w+)\}/g, (_,k)=>vars[k] ?? ''));
 }
 
@@ -124,6 +125,8 @@ const CSS = `
 .mgc-ready button{min-height:48px;min-width:170px;padding:0 18px;border-radius:14px;border:2px solid var(--c);background:rgba(16,22,48,.9);color:#fff;font:700 15px Rubik,sans-serif;cursor:pointer}
 .mgc-ready button small{display:block;font-weight:500;font-size:11px;opacity:.75}
 .mgc-ready button.on{background:var(--c);color:#111;box-shadow:0 0 20px var(--c)}
+.mgc-wer{padding:6px 12px;border-radius:12px;border:2px solid var(--c);background:rgba(16,22,48,.8);font-weight:700;font-size:13px;opacity:.7}
+.mgc-wer.on{background:var(--c);color:#111;opacity:1}
 .mgc-bots{font-size:12px;color:#aab6dd}
 .mgc-count{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);font-family:Unbounded,sans-serif;font-weight:900;font-size:clamp(70px,16vw,170px);
   color:#fff;text-shadow:0 0 40px var(--a),0 8px 30px rgba(0,0,0,.5);animation:mgcCount .9s cubic-bezier(.2,1.6,.4,1)}
@@ -190,7 +193,9 @@ export function showIntro(info){
     ctrl.forEach(([key, text])=>{ const s = el('span'); s.append(el('kbd', null, key), document.createTextNode(text)); k.append(s); });
     box.append(k);
   }
-  const humans = info.humans || [];
+  // Online: jeder drückt auf seinem eigenen Gerät „Bereit“, gestartet wird bei allen im selben Takt (netz.js)
+  const netz = lage.runde;
+  const humans = netz ? netz.spieler.filter(m=>m.hier).map(m=>({ name:m.name, color:m.color, set:0 })) : info.humans || [];
   const ready = new Set();
   const btns = el('div', 'mgc-ready'); box.append(btns);
   const keyFor = h => h.set===1 ? 'Enter' : (touch ? 'Tippen' : 'Leertaste');
@@ -203,7 +208,10 @@ export function showIntro(info){
   const bots = info.botCount ?? 0;
   if(bots) box.append(el('div', 'mgc-bots', `${bots} Bot${bots>1?'s':''} sind bereit`));
 
-  return new Promise(resolve=>{
+  const andere = netz && el('div', 'mgc-ready'); if(netz) box.insertBefore(andere, btns.nextSibling);
+  const zeigeAndere = ()=>andere.replaceChildren(...netz.spieler.filter(m=>!m.bot && !m.hier).map(m=>{ const s = el('span', 'mgc-wer' + (netz.bereit.has(m) ? ' on' : ''), (netz.bereit.has(m) ? '✓ ' : '… ') + m.name); s.style.setProperty('--c', m.color); return s; }));
+
+  return (netz ? sofort : f=>new Promise(f))(resolve=>{
     let started = false, timer = null;
     const cleanup = ()=>{ removeEventListener('keydown', onKey, true); clearTimeout(timer); };
     const go = ()=>{
@@ -223,6 +231,7 @@ export function showIntro(info){
     mark = h=>{
       if(started || ready.has(h)) return;
       ready.add(h); sounds.ready(); bmap.forEach(x=>x.upd());
+      if(netz){ netz.meldeBereit(); return; }
       if(ready.size>=humans.length) timer = setTimeout(go, 450);
     };
     function onKey(e){
@@ -232,9 +241,19 @@ export function showIntro(info){
     }
     addEventListener('keydown', onKey, true);
     info.signal?.addEventListener('abort', ()=>{ cleanup(); r.remove(); });
-    if(!humans.length) timer = setTimeout(go, 2500);
-    else setTimeout(()=>bmap[0]?.b.focus({ preventScroll:true }), 50);
+    if(netz) netz.setzeIntro({ stand:zeigeAndere, los:go });
+    else if(!humans.length) timer = setTimeout(go, 2500);
+    if(!humans.length) return;
+    setTimeout(()=>bmap[0]?.b.focus({ preventScroll:true }), 50);
   });
+}
+
+/** Wie ein Promise, meldet sich aber sofort statt erst nach dem laufenden Code. Online muss „Los!“ in den richtigen Takt fallen. */
+function sofort(f){
+  let fertig = false; const liste = [];
+  const r = { then(g){ fertig ? g() : liste.push(g); return r; }, catch(){ return r; } };
+  f(()=>{ fertig = true; liste.splice(0).forEach(g=>g()); });
+  return r;
 }
 
 // ---------- Siegerpodest ----------
@@ -257,6 +276,7 @@ function numberTex(n, color){
  * Ohne Aufruf von update läuft eine eigene Schleife (requestAnimationFrame), die die Kamera nach dem Spiel-Update setzt.
  */
 export function showPodium(opts){
+  if(lage.modus) return anzeige(()=>{ const m = lage.modus; lage.modus = null; try{ return showPodium(opts); } finally{ lage.modus = m; } });
   const { scene, camera } = opts;
   zeitlupeAus();
   const center = opts.center ? opts.center.clone() : new THREE.Vector3(0, 7, 0);
@@ -395,7 +415,7 @@ export function showPodium(opts){
 
   return {
     done, close,
-    update(dt){ external = true; update(dt); },
+    update(dt){ external = true; anzeige(()=>update(dt)); },
   };
 }
 

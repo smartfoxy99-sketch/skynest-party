@@ -16,7 +16,8 @@ import { buildCity } from '../city.js';
 import { createCharacter } from '../characters.js';
 import { showIntro, showPodium, announceOne, getFx, pickAwards } from './common.js';
 import { zeigeTafel, TAFEL_ZEIT } from './tafel.js';
-import { leise, spielZeit, zeitlupe, zeitlupeAus, nxRoot, geisterLeiste, createEmotes, istTouch } from './neu.js';
+import { leise, spielZeit, zeitlupe, zeitlupeAus, nxRoot, geisterLeiste, createEmotes, istTouch, gemischt } from './neu.js';
+import { hier, hier0, anzeige } from './netzlage.js';
 import { ActionMusik } from './actionmusik.js';
 import { ladeModelle, geladen, modell, festMaterial, tritt, kante, steigung, L, W, RISE } from './treppenlauf-modell.js';
 
@@ -37,6 +38,7 @@ const SPEED = 6.3, QUER = 6.2, JUMP = 8.6, GRAV = 21;
 const VORNE = 12.5, OBEN = 17;            // ab VORNE schiebt der Erste den Bildschirm schneller, über OBEN hinaus geht es nicht
 const RAND = W-0.55, R_PLAYER = 0.5, CHAR_SCALE = 1.2;
 const DASH_V = 13, DASH_T = 0.26, DASH_CD = 2.4;
+const KO_T = 1.95;                        // so lange dauert der Flug gegen die Scheibe, danach steuert man eine Drohne
 const STUN = 0.6, SCHUTZ = 1.6;          // liegen bleiben / danach kurz unverwundbar
 const WARN = 1.0;                        // so lange leuchtet die Bahn rot, bevor eine Drohne loslässt
 const BOOST_T = 2.4, BOOST = 1.32;
@@ -215,12 +217,12 @@ export class StairRun {
   _aufstellen(liste){
     const n = liste.length; Object.assign(this, { spiel:0, c:-7.6, v:0, out:[], finale:false, shake:0, tafel:null, gewertet:false, wurfT:1.6, wandT:rnd(9,12), walzT:rnd(6,8), doseT:5, gefahrT:0 });
     this.maus = false; this.hud.tags.replaceChildren(); this.hud.chips.replaceChildren();
-    const mix = liste.map((_,i)=>i).sort(()=>Math.random()-0.5);
+    const mix = gemischt(liste.map((_,i)=>i));
     this.players = liste.map(({ m, punkte, siege, vorher, plus, platz, stats },i)=>{
       const x = (mix[i]-(n-1)/2)*Math.min(1.5, 10.4/n), s = -2.6+(mix[i]%2)*0.7;
       const c = createCharacter(m.color), body = new THREE.Group(); body.rotation.order = 'YXZ'; body.scale.setScalar(CHAR_SCALE); const kipp = new THREE.Group(); kipp.position.y = 0.95; c.root.position.y = -0.95; kipp.add(c.root); body.add(kipp); c.setSkin(m.skin); this.welt.add(body);
       const ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color:new THREE.Color(m.color).multiplyScalar(2), transparent:true, opacity:0.9, depthWrite:false })); ring.rotation.x = -Math.PI/2; ring.renderOrder = 2; this.welt.add(ring);
-      const tag = document.createElement('div'); tag.className = 'mg-tag'+(m.human!=null ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
+      const tag = document.createElement('div'); tag.className = 'mg-tag'+(hier({ m }) ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
       const chip = document.createElement('div'); chip.className = 'mg-chip'; chip.style.setProperty('--c', m.color); const dot = document.createElement('i'), nm = document.createElement('span'); nm.textContent = m.name; const pkt = document.createElement('b'); pkt.textContent = punkte; if(this.runden<2) pkt.hidden = true; chip.append(dot,nm,pkt); this.hud.chips.append(chip);
       return { m, c, body, kipp, ring, tag, chip, pkt, punkte, siege, vorher, plus, platz, bot:m.human==null, x, s, j:0, vj:0, vx:0, vs:0, gy:tritt(s), face:Math.PI, alive:true, stun:0, inv:0, cd:0, dash:0, dx:0, dz:1, boost:0, will:0, druckJ:false, druckD:false, ko:null, geist:null, dreh:0, laeuft:false, schritt:0,
         stats:stats || { hoch:0, treffer:0, sprung:0, dosen:0, rempler:0, wuerfe:0, knapp:0 }, ai:{ t:rnd(0,0.2), x:0, z:1, jump:false, dash:false, seh:new Map(), lieb:rnd(-3,3), platz:rnd(8,12.5) } };
@@ -241,7 +243,7 @@ export class StairRun {
   _stand(){ return [...this.players].sort((a,b)=>b.punkte-a.punkte || b.siege-a.siege || a.platz-b.platz); }
   _zeigeStand(){
     clearTimeout(this._bannerT); this.hud.banner.classList.add('hidden'); const zwei = this._zwei(); this.hud.root.classList.add('tafel'); if(this.nx) this.nx.style.display = 'none';
-    this.tafel = zeigeTafel({ root:this.hud.root, titel:'Punktestand', runde:this.runde, runden:this.runden, farbe:'#ff9a6b', zeilen:this._stand().map(p=>({ id:p.m.id, name:p.m.name, color:p.m.color, skin:p.m.skin, ich:p.bot ? false : zwei ? 'P'+(p.m.human+1) : true, vorher:p.vorher, plus:p.plus, punkte:p.punkte })) });
+    this.tafel = zeigeTafel({ root:this.hud.root, titel:'Punktestand', runde:this.runde, runden:this.runden, farbe:'#ff9a6b', zeilen:this._stand().map(p=>({ id:p.m.id, name:p.m.name, color:p.m.color, skin:p.m.skin, ich:!hier(p) ? false : zwei ? 'P'+(p.m.human+1) : true, vorher:p.vorher, plus:p.plus, punkte:p.punkte })) });
   }
   _naechsteRunde(){
     const liste = this.players.map(p=>({ m:p.m, punkte:p.punkte, siege:p.siege, vorher:p.vorher, plus:p.plus, platz:p.platz, stats:p.stats }));
@@ -307,7 +309,7 @@ export class StairRun {
       this.walzT = rnd(...WALZE_PAUSE)-Math.min(1,u)*3; this.wurfT = Math.max(this.wurfT, 1.7); this.wandT = Math.max(this.wandT, 4); this._walze(frei);
     } else if(this.wandT<=0 && frei.length>=4){
       // Wand: vier Fässer nebeneinander, durch die Lücken oder drüber
-      this.wandT = rnd(10,14)-u*3; this.walzT = Math.max(this.walzT, 4); this.wurfT = Math.max(this.wurfT, 1.5); const pl = [0,1,2,3,4,5].sort(()=>Math.random()-0.5).slice(0,4).sort((a,b)=>a-b), typ = this.runde>1 && Math.random()<0.4 ? 'SCOOTER' : 'FASS';
+      this.wandT = rnd(10,14)-u*3; this.walzT = Math.max(this.walzT, 4); this.wurfT = Math.max(this.wurfT, 1.5); const pl = gemischt([0,1,2,3,4,5]).slice(0,4).sort((a,b)=>a-b), typ = this.runde>1 && Math.random()<0.4 ? 'SCOOTER' : 'FASS';
       frei.sort((a,b)=>a.x-b.x).slice(0,4).forEach((d,i)=>this._auftrag(d, typ, (pl[i]-2.5)*1.95));
     } else if(this.wurfT<=0 && frei.length){
       this.wurfT = Math.max(0.42, 1.45-u*0.75)*rnd(0.75,1.25)*(this.players.length>4 ? 0.9 : 1.08);
@@ -317,12 +319,12 @@ export class StairRun {
     if(this.doseT<=0 && geladen()){ this.doseT = rnd(5,8); const g = modell('DOSE'); g.scale.setScalar(1.5); const d = { g, x:rnd(-RAND+0.6,RAND-0.6), s:this.c+rnd(26,29), ph:rnd(0,6) }; g.visible = false; this.welt.add(g); this.dosen.push(d); }
     if(!this.finale && n===2 && this.players.length>2){ this.finale = true; this.sfx.finale(); this._banner('Finale!', this._alive().map(p=>p.m.name).join(' gegen '), 1600); announceOne(['Finale!']); }
   }
-  _auftrag(d, typ, x, von=null){ const S = SACHEN[typ]; d.auftrag = { typ, von }; d.tx = klemm(x, -(W-S.hx-0.05), W-S.hx-0.05); d.t = 0; d.los = false; d.bahn = { x:d.tx, w:S.hx+0.12, a:0, o:null }; if(!d.o && geladen()) d.o = this._hole(typ); if(this._alive().some(p=>!p.bot && Math.abs(p.x-d.tx)<S.hx+0.8)) this.sfx.warn(); }
+  _auftrag(d, typ, x, von=null){ const S = SACHEN[typ]; d.auftrag = { typ, von }; d.tx = klemm(x, -(W-S.hx-0.05), W-S.hx-0.05); d.t = 0; d.los = false; d.bahn = { x:d.tx, w:S.hx+0.12, a:0, o:null }; if(!d.o && geladen()) d.o = this._hole(typ); if(this._alive().some(p=>hier(p) && Math.abs(p.x-d.tx)<S.hx+0.8)) this.sfx.warn(); }
   /** Zwei Drohnen bringen gemeinsam die Werbewalze: die linke wirft, die rechte hilft nur tragen */
   _walze(frei){
     const l = frei.slice().sort((a,b)=>a.x-b.x), d = l[0], e = l.at(-1); if(d.o || e.o) return;
     d.o = this._hole('WALZE'); d.paar = e; for(const [q,s] of [[d,-1],[e,1]]){ q.auftrag = { typ:'WALZE', von:null, hilft:q===e }; q.tx = s*WALZE_DR; q.t = 0; q.los = false; q.bahn = null; }
-    this.sfx.walze(); if(!this.walzeGesehen && this.players.some(p=>p.alive && !p.bot)){ this.walzeGesehen = true; this._banner('Spring!', 'Die Walze kommt über die ganze Treppe', 1500); }
+    this.sfx.walze(); if(!this.walzeGesehen && this.players.some(p=>p.alive && hier(p))){ this.walzeGesehen = true; this._banner('Spring!', 'Die Walze kommt über die ganze Treppe', 1500); }
   }
   _hole(typ){ const l = this.lager[typ] ||= [], g = l.pop() || modell(typ); this.welt.add(g); g.visible = true; g.quaternion.identity(); g.scale.setScalar(1); return { typ, g }; }
   _zurueck(o){ o.g.removeFromParent(); o.fleck?.removeFromParent(); o.fleck?.material.dispose(); (this.lager[o.typ] ||= []).push(o.g); }
@@ -362,11 +364,11 @@ export class StairRun {
         if(in_x && Math.abs(ds)<S.hs+0.3 && h<o.r+S.h*0.82 && h+1.85>o.r+0.15){
           if(p.inv>0){ o.hit.add(p); continue; }
           o.hit.add(p); this._umhauen(p, o, Math.sign(dx)||1);
-        } else if(ds>0.2 && !o.sicht.has(p)){ o.sicht.add(p); if(Math.abs(dx)<S.hx+0.4){ if(h>0.35){ p.stats.sprung++; if(!p.bot){ this.sfx.knapp(); this._funken(p, '#ffe08a', 6); } } } else if(Math.abs(dx)<S.hx+0.85) p.stats.knapp++; }
+        } else if(ds>0.2 && !o.sicht.has(p)){ o.sicht.add(p); if(Math.abs(dx)<S.hx+0.4){ if(h>0.35){ p.stats.sprung++; if(hier(p)){ this.sfx.knapp(); this._funken(p, '#ffe08a', 6); } } } else if(Math.abs(dx)<S.hx+0.85) p.stats.knapp++; }
       }
       if(o.s<this.c-7){ this._zurueck(o); this.sachen.splice(i,1); }
     }
-    for(let i=this.dosen.length-1;i>=0;i--){ const d = this.dosen[i]; let weg = d.s<this.c-2; for(const p of this.players) if(p.alive && p.stun<=0 && Math.hypot(p.x-d.x,p.s-d.s)<0.95 && p.j<1.6){ weg = true; p.boost = BOOST_T; p.stats.dosen++; this.sfx.dose(); this._funken(p,'#7fe8ff',12); if(!p.bot) this._banner('Energie!','',700); break; } if(weg){ d.g.removeFromParent(); this.dosen.splice(i,1); } }
+    for(let i=this.dosen.length-1;i>=0;i--){ const d = this.dosen[i]; let weg = d.s<this.c-2; for(const p of this.players) if(p.alive && p.stun<=0 && Math.hypot(p.x-d.x,p.s-d.s)<0.95 && p.j<1.6){ weg = true; p.boost = BOOST_T; p.stats.dosen++; this.sfx.dose(); this._funken(p,'#7fe8ff',12); if(hier(p)) this._banner('Energie!','',700); break; } if(weg){ d.g.removeFromParent(); this.dosen.splice(i,1); } }
     // rote Bahnen an die Treppe geben
     const B = this.arena.u.uBahn.value, l = []; for(const d of [...this.drohnen, ...this.players.filter(p=>p.geist).map(p=>p.geist.d)]) if(d.bahn && !d.los) l.push([d.bahn.x,d.bahn.w,this.c+DR_S+1,d.bahn.a]); for(const o of this.sachen) if(!o.S.quer) l.push([o.x,o.S.hx+0.12,o.s-0.3,0.9*klemm((o.s-this.c)/5,0,1)]);
     for(let i=0;i<B.length;i++) l[i] ? B[i].set(...l[i]) : B[i].set(0,0,0,0);
@@ -377,8 +379,8 @@ export class StairRun {
   _umhauen(p, o, seite){
     const S = o.S; p.stun = STUN+S.wucht*0.02; p.inv = p.stun+SCHUTZ; p.vs = -S.wucht*0.6; p.vx = seite*rnd(1.5,3.2); p.vj = 5+S.wucht*0.12; p.j = Math.max(p.j,0.05); p.dash = 0; p.boost = 0; p.stats.treffer++; p.dreh = 0;
     this.sfx.treffer(); this._funken(p, p.m.color, 14); this._welle(p); if(!S.quer){ o.vr = Math.max(o.vr,2.5); o.vs *= 0.6; }   // die Walze rollt für alle gleich weiter
-    if(o.von && o.von!==p){ o.von.stats.wuerfe++; this._feed(`${o.von.m.name} trifft ${p.m.name}`, o.von.m.color); if(!o.von.bot) this._banner('Treffer!', p.m.name, 900); this.emotes?.bot(o.von,0,0.6); }
-    if(!p.bot){ this.shake = Math.max(this.shake,0.75); if(!(o.von && !o.von.bot)) this._banner('Autsch!', `${S.name} erwischt dich`, 800); } else this.emotes?.bot(p,2,0.35);
+    if(o.von && o.von!==p){ o.von.stats.wuerfe++; this._feed(`${o.von.m.name} trifft ${p.m.name}`, o.von.m.color); if(hier(o.von)) this._banner('Treffer!', p.m.name, 900); this.emotes?.bot(o.von,0,0.6); }
+    if(hier(p)){ this.shake = Math.max(this.shake,0.75); if(!(o.von && hier(o.von))) this._banner('Autsch!', `${S.name} erwischt dich`, 800); } else if(p.bot) this.emotes?.bot(p,2,0.35);
   }
 
   // ---------- Eingaben ----------
@@ -417,7 +419,7 @@ export class StairRun {
   _step(dt){
     const spielt = this.phase==='play';
     for(const p of this.players){
-      if(p.geist){ this._geist(p, dt); continue; } if(!p.alive) continue;
+      if(p.geist){ this._geist(p, dt); continue; } if(!p.alive){ if(p.koT!=null && (p.koT += dt)>KO_T){ p.koT = null; if(spielt && geladen()) this._werdeDrohne(p); } continue; }
       p.stun -= dt; p.inv -= dt; p.cd -= dt; p.dash -= dt; p.boost -= dt; p.will -= dt; let i = { x:0, z:0, jump:false, dash:false };
       if(spielt) i = p.bot ? this._bot(p, dt) : this._mensch(p);
       if(i.jump && !p.druckJ) p.will = 0.13; p.druckJ = i.jump && !p.bot; const boden = p.j<=0.001;
@@ -437,10 +439,10 @@ export class StairRun {
     // unten aus dem Bild: raus
     if(spielt) for(const p of this._alive().sort((a,b)=>a.s-b.s)) if(p.s<this.c-0.15 && this.phase==='play') this._raus(p);
   }
-  _rempeln(p, q, dx, ds){ q.stun = Math.max(q.stun,0.32); q.inv = 0.7; q.vx = dx*6.5; q.vs = ds>0.2 ? 1 : -3.2; p.dash = 0; p.vs = Math.min(p.vs,3); p.stats.rempler++; this.sfx.treffer(); this._funken(q,p.m.color,8); if(!q.bot) this.shake = Math.max(this.shake,0.45); }
+  _rempeln(p, q, dx, ds){ q.stun = Math.max(q.stun,0.32); q.inv = 0.7; q.vx = dx*6.5; q.vs = ds>0.2 ? 1 : -3.2; p.dash = 0; p.vs = Math.min(p.vs,3); p.stats.rempler++; this.sfx.treffer(); this._funken(q,p.m.color,8); if(hier(q)) this.shake = Math.max(this.shake,0.45); }
   _raus(p){
     p.alive = false; this.out.push(p); p.chip.classList.add('out'); p.ring.visible = false; p.c.run?.(false); const cam = this._cam, w = this._w.set(p.x, p.gy+1, -p.s).project(cam);
-    const mensch = !p.bot, n = this.players.length-this.out.length+1; p.ko = { t:0, von:p.body.position.clone(), nx:klemm(w.x*0.9,-0.72,0.72), ny:mensch ? -0.12 : -0.3+rnd(-0.08,0.08), d:mensch ? 6.2 : 9.5, sp:(Math.random()<0.5 ? -1 : 1), mensch, klatsch:false };
+    p.koT = 0; const mensch = hier(p), n = this.players.length-this.out.length+1; anzeige(()=>{ p.ko = { t:0, von:p.body.position.clone(), nx:klemm(w.x*0.9,-0.72,0.72), ny:mensch ? -0.12 : -0.3+rnd(-0.08,0.08), d:mensch ? 6.2 : 9.5, sp:(Math.random()<0.5 ? -1 : 1), mensch, klatsch:false }; });
     this.sfx.tone(700,0.45,{ type:'sine', vol:0.1, slide:0.4 }); this._feed(`${p.m.name} fliegt aus dem Bild (Platz ${n})`, p.m.color);
     if(this._alive().length<=1 && this.phase==='play'){
       zeitlupe(0.7,0.4); this.phase = 'end'; this.phaseT = 0; const w = this._alive()[0]; for(const d of this.drohnen) if(!d.los){ d.auftrag = null; d.bahn = null; }
@@ -456,27 +458,28 @@ export class StairRun {
     this.sfx.scheibe(k.mensch ? 1 : 0.55); this.shake = Math.max(this.shake, k.mensch ? 0.9 : 0.4); this.emotes?.menge(0,p,0.25);
   }
   _koStep(p, dt, cam){
-    const k = p.ko; k.t += dt; const T1 = 0.5, T2 = 1.15, T3 = 1.95, B = p.body, h = Math.tan(cam.fov*Math.PI/360)*k.d; p.kipp.rotation.set(0,0,0);
+    const k = p.ko; k.t += dt; const T1 = 0.5, T2 = 1.15, B = p.body, h = Math.tan(cam.fov*Math.PI/360)*k.d; p.kipp.rotation.set(0,0,0);
     const ziel = u=>cam.localToWorld(this._v.set(k.nx*h*cam.aspect, (k.ny-u)*h-1.0, -k.d));
     if(k.t<T1){ const u = k.t/T1, e = u*u*(1.6-0.6*u); B.position.lerpVectors(k.von, ziel(0), e); B.position.y += Math.sin(u*Math.PI)*2.2; B.rotation.set(0, Math.PI*(1-u), 0); p.kipp.rotation.set(-u*Math.PI*4, 0, k.sp*u*0.35); }
     else { if(!k.klatsch){ k.klatsch = true; this._riss(p); } const f = Math.max(0,k.t-T2), r = f*0.25+f*f*1.9; B.position.copy(ziel(r)); B.quaternion.copy(cam.quaternion); p.kipp.rotation.set(0.12,0,k.sp*(0.35+f*0.5)); const q = Math.min(1,(k.t-T1)*9); B.scale.set(CHAR_SCALE*(1+0.16*(1-q)+0.08), CHAR_SCALE*(1-0.12*(1-q)), CHAR_SCALE*0.45); if(f>0 && !k.quietsch){ k.quietsch = true; this.sfx.quietsch(k.mensch ? 1 : 0.5); } }
-    if(k.t>T3){ p.ko = null; B.visible = false; B.scale.setScalar(CHAR_SCALE); if(this.phase==='play' && geladen()) this._werdeDrohne(p); }
+    if(k.t>KO_T){ p.ko = null; B.visible = false; B.scale.setScalar(CHAR_SCALE); }
   }
 
   // ---------- Wer raus ist, steuert eine Drohne ----------
   _werdeDrohne(p){
     const d = this._neueDrohne(p.m.color, klemm(p.x,-4.5,4.5)); d.geist = p; d.s = this.c+DR_S; p.geist = { d, cd:rnd(0.8,1.6), typ:pick(GEIST_POOL), held:true, zx:0, zt:0 };
-    if(!p.bot){ const g = p.geist; this._banner('Jetzt wirfst du!', istTouch() ? 'Joystick: fliegen · SPRUNG: fallen lassen' : `${p.m.human===1 ? 'Pfeile: fliegen · Enter' : 'A/D: fliegen · Leertaste'}: fallen lassen`, 2400); g.cd = 0.8; }
+    if(!p.bot) p.geist.cd = 0.8;
+    if(hier(p)) this._banner('Jetzt wirfst du!', istTouch() ? 'Joystick: fliegen · SPRUNG: fallen lassen' : `${p.m.human===1 ? 'Pfeile: fliegen · Enter' : 'A/D: fliegen · Leertaste'}: fallen lassen`, 2400);
   }
   _geist(p, dt){
-    const g = p.geist, d = g.d; g.cd -= dt; if(this.phase!=='play'){ if(p.m.human===0) this.geistBar?.weg(); return; }
+    const g = p.geist, d = g.d; g.cd -= dt; if(this.phase!=='play'){ if(hier0(p)) this.geistBar?.weg(); return; }
     if(!d.o && !d.auftrag && g.cd<GEIST_CD*0.6){ d.o = this._hole(g.typ); }
     let x = 0, wurf = false;
     if(p.bot){ g.zt -= dt; if(g.zt<=0){ g.zt = rnd(0.8,2); const o = pick(this._alive()); g.zx = o ? o.x+rnd(-1,1)*this.level.wurf : 0; } x = klemm((g.zx-d.x)*1.2,-0.8,0.8); wurf = g.cd<-1.2 && Math.random()<dt*0.7; }
     else { const i = this._mensch(p); x = i.x; const h = i.jump || i.dash; wurf = h && !g.held; g.held = h; }
     if(!d.auftrag || d.los) d.x = klemm(d.x+x*8.5*dt,-W+0.6,W-0.6);
     if(wurf && g.cd<=0 && !d.auftrag){ this._auftrag(d, g.typ, d.x, p); g.typ = pick(GEIST_POOL); g.cd = GEIST_CD; }
-    if(p.m.human===0) this.geistBar?.zeige('Deine Drohne', g.cd>0 ? `${SACHEN[g.typ].name} wird geladen …` : `${SACHEN[g.typ].name} bereit: ${istTouch() ? 'SPRUNG drücken' : 'Leertaste'}`, 1-Math.max(0,g.cd)/GEIST_CD);
+    if(hier0(p)) this.geistBar?.zeige('Deine Drohne', g.cd>0 ? `${SACHEN[g.typ].name} wird geladen …` : `${SACHEN[g.typ].name} bereit: ${istTouch() ? 'SPRUNG drücken' : 'Leertaste'}`, 1-Math.max(0,g.cd)/GEIST_CD);
   }
 
   // ---------- Darstellung ----------

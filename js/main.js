@@ -8,12 +8,13 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { buildCity, HORIZON } from './city.js';
 import { buildHall, PAD_POS } from './hall.js';
 import { createCharacter } from './characters.js';
-import { Party, MAX_PLAYERS, COLORS, cleanCode } from './net.js';
+import { Party, MAX_PLAYERS, COLORS, cleanCode, cleanName, cleanSkin } from './net.js';
 import { SKINS, SKIN_IDS, skinName, thumbUrl, loadSkin } from './skins.js';
 import { Music } from './music.js';
 import { Game } from './game.js';
 import { RULE_DEFS, defaultRules, cleanRules } from './rules.js';
 import { MINISPIELE, minispiel, MinispielStarter } from './minigames/index.js';
+import { NetzRunde, NETZ_FASSUNG } from './minigames/netz.js';
 
 const $ = id => document.getElementById(id);
 const PLAYERS = COLORS.map(color=>({ color }));
@@ -174,7 +175,9 @@ const party = new Party({
   onLobby: ()=>{ if(mode==='minispiel') verlasseMinispiel('lobby'); else leaveBoard(); },
   onStatus: msg=>{ $('netStatus').textContent = msg; },
   onError: msg=>toast(msg),
-  onHostLost: ()=>{ createOwnParty(); },
+  onHostLost: ()=>{ if(mgLauf?.runde) verlasseMinispiel(); createOwnParty(); },
+  onMinispiel: (von, msg)=>minispielNachricht(von, msg),
+  onWeg: id=>mgLauf?.runde?.verlaesst(id),
 });
 
 window.__party = party;   // zum Debuggen in der Konsole
@@ -461,8 +464,9 @@ $('btnBackLobby').addEventListener('click', ()=>{ if(partyInfo.isHost) party.bac
 // ---------- Minispiele ----------
 // Vom Spielbrett aus (z. B. wenn jemand auf einem Ereignisfeld landet):
 //   const ranking = await spieleMinispiel('kartoffel', { nochmal:false });   // [{ id, name, place, … }] oder null bei Abbruch
-// Noch nicht online: Jeder spielt für sich, die anderen Menschen der Party werden hier von Bots gesteuert.
-let mgLauf = null;           // { zurueck:'lobby'|'board', ergebnis, fertig }
+// Sind Freunde in der Party, startet der Host das Spiel für alle, und alle spielen online zusammen (js/minigames/netz.js).
+// Nachrichten: mg-start (Host: los), mg-takt/mg-ein/mg-hash (siehe netz.js), mg-ende (Host hört auf), mg-weg (Mitspieler geht).
+let mgLauf = null;           // { zurueck:'lobby'|'board', ergebnis, fertig, runde:NetzRunde|null }
 const STANDARD = { exposure:renderer.toneMappingExposure, bloom:bloom.strength };
 function minispielSpieler(def){
   const me = members.find(m=>m.isMe) || members[0];
@@ -474,10 +478,24 @@ function minispielSpieler(def){
   }
   return list;
 }
-async function spieleMinispiel(id, { nochmal=true }={}){
+const mitFreunden = ()=>party.online && members.some(m=>!m.bot && !m.isMe);
+/** netz: Startnachricht des Hosts (nur für Mitspieler) */
+async function spieleMinispiel(id, { nochmal=true, netz=null }={}){
   const def = minispiel(id);
-  if(!def || mgLauf || counting || !(mode==='lobby' || (mode==='board' && game.mode==='free'))) return null;
-  const lauf = mgLauf = { zurueck:mode, ergebnis:null };
+  if(!netz && mitFreunden()){
+    if(!partyInfo.isHost){ toast('Der Host startet die Minispiele für alle.'); return null; }
+    netz = { t:'mg-start', v:NETZ_FASSUNG, r:Math.random().toString(36).slice(2, 10), id, seed:(Math.random()*2**32)>>>0, diff:(mode==='board' ? game.rules : rules).difficulty,
+      spieler:minispielSpieler(def).map(p=>({ id:p.id, name:p.name, color:p.color, skin:p.skin, bot:!!members.find(m=>m.id===p.id)?.bot || p.id.startsWith('mg-bot-') })) };
+  }
+  if(!def || mgLauf || counting || !(mode==='lobby' || (mode==='board' && (game.mode==='free' || netz)))) return null;
+  const lauf = mgLauf = { zurueck:mode, ergebnis:null, runde:null };
+  if(netz){
+    // Schon jetzt anlegen: Die ersten Takte können kommen, während hier noch geladen wird
+    lauf.runde = new NetzRunde({ id:netz.r, spiel:id, seed:netz.seed, host:partyInfo.isHost, ich:party.myId, spieler:netz.spieler, sende:m=>party.sende(m),
+      onErsetzt:()=>toast('Deine Verbindung war kurz weg. Ein Bot spielt deine Figur weiter.'),
+      onStille:ms=>{ if(mgLauf!==lauf) return; if(ms>25000){ verlasseMinispiel(); toast('Die Verbindung zum Host ist abgebrochen.'); } else if(ms) toast('Warte auf den Host …'); } });
+    if(partyInfo.isHost) party.sende(netz);
+  }
   const fertig = new Promise(r=>lauf.fertig = r);
   closePanels(); setTab('lobby');
   $('fadeText').textContent = def.name + ' wird geladen …';
@@ -485,10 +503,10 @@ async function spieleMinispiel(id, { nochmal=true }={}){
   const alt = mode; mode = 'minispiel';
   music.duck(0);
   await new Promise(r=>setTimeout(r, 750));
-  try{ if(mgLauf===lauf) await starter.lade(id); }
+  try{ if(mgLauf===lauf) await starter.lade(id, lauf.runde); }
   catch(err){
     console.error(err);
-    if(mgLauf===lauf){ mgLauf = null; mode = alt; starter.weg(); music.duck(1); fade(false); toast('Das Minispiel konnte nicht geladen werden.'); if(alt==='lobby') applyMembers(members); }
+    if(mgLauf===lauf){ meldeAb(lauf); mgLauf = null; mode = alt; starter.weg(); music.duck(1); fade(false); toast('Das Minispiel konnte nicht geladen werden.'); if(alt==='lobby') applyMembers(members); }
     lauf.fertig(null); return fertig;
   }
   if(mgLauf!==lauf){ if(!mgLauf) starter.weg(); return fertig; }      // inzwischen abgebrochen (z. B. Host startet das Brettspiel)
@@ -497,9 +515,9 @@ async function spieleMinispiel(id, { nochmal=true }={}){
   renderPass.scene = starter.scene; renderer.toneMappingExposure = 0.95; bloom.strength = starter.glow;
   const players = minispielSpieler(def);
   const los = ()=>starter.start({
-    players, difficulty:(lauf.zurueck==='board' ? game.rules : rules).difficulty,
+    players, difficulty:netz ? netz.diff : (lauf.zurueck==='board' ? game.rules : rules).difficulty,
     onFinish:r=>{ lauf.ergebnis = r; },
-    onAgain:nochmal ? los : undefined,
+    onAgain:!nochmal || (netz && !partyInfo.isHost) ? undefined : netz ? ()=>{ raeumeFuerNochmal(); spieleMinispiel(id); } : los,
     onExit:()=>verlasseMinispiel(),
   });
   los();
@@ -509,10 +527,37 @@ async function spieleMinispiel(id, { nochmal=true }={}){
   return fertig;
 }
 window.__minispiel = spieleMinispiel; window.__starter = starter;   // zum Testen in der Konsole
+/** Dem Rest der Party sagen, dass dieses Gerät aufhört (beim Host: Schluss für alle) */
+function meldeAb(lauf){ if(lauf.runde){ party.sende({ t:partyInfo.isHost ? 'mg-ende' : 'mg-weg', r:lauf.runde.id }); lauf.runde.ende(); } }
+/** „Nochmal“ online: neues Spiel mit denselben Leuten, ohne Umweg über Lobby oder Brett */
+function raeumeFuerNochmal(){
+  const lauf = mgLauf; if(!lauf) return;
+  mgLauf = null; starter.weg(); lauf.runde?.ende(); mode = lauf.zurueck; closePanels(); $('btnMinispielMenue').classList.add('hidden'); lauf.fertig(lauf.ergebnis);
+}
+function minispielNachricht(von, msg){
+  const runde = mgLauf?.runde;
+  if(partyInfo.isHost){
+    if(!runde || msg.r!==runde.id) return;
+    if(msg.t==='mg-weg') runde.verlaesst(von); else runde.empfange(von, msg);
+  } else if(msg.t==='mg-takt') runde?.empfangeTakte(msg);
+  else if(msg.t==='mg-ende'){ if(runde && msg.r===runde.id) verlasseMinispiel(); }
+  else if(msg.t==='mg-start') starteMitHost(msg);
+}
+function starteMitHost(msg){
+  const def = minispiel(msg.id), ab = text=>{ toast(text); party.sende({ t:'mg-weg', r:msg.r }); };
+  if(msg.v!==NETZ_FASSUNG || !def) return ab('Der Host hat eine andere Fassung des Spiels. Bitte ladet alle die Seite neu.');
+  if(typeof msg.r!=='string' || !Array.isArray(msg.spieler)) return;
+  const spieler = msg.spieler.slice(0, MAX_PLAYERS).map(p=>({ id:String(p.id), name:cleanName(p.name), color:/^#[0-9a-f]{6}$/i.test(p.color) ? p.color : COLORS[0], skin:cleanSkin(p.skin), bot:!!p.bot }));
+  if(!spieler.some(p=>p.id===party.myId && !p.bot)) return;
+  if(counting) return ab('Das Minispiel startet gerade ohne dich.');
+  if(mgLauf) raeumeFuerNochmal();
+  if(mode==='title') enterLobby();
+  spieleMinispiel(def.id, { netz:{ r:msg.r, seed:msg.seed>>>0, diff:String(msg.diff), spieler } });
+}
 /** Zurück dorthin, wo das Minispiel gestartet wurde (oder nach ziel) */
 function verlasseMinispiel(ziel){
   const lauf = mgLauf; if(!lauf) return;
-  mgLauf = null; ziel ||= lauf.zurueck;
+  meldeAb(lauf); mgLauf = null; ziel ||= lauf.zurueck;
   closePanels();
   starter.weg();
   $('btnMinispielMenue').classList.add('hidden');
@@ -526,7 +571,11 @@ function verlasseMinispiel(ziel){
   }
   lauf.fertig(lauf.ergebnis);
 }
-function zeigeMinispielMenue(){ if(!starter.spiel) return; showPanel('panelMinispielMenue'); starter.pausiere(true); }
+function zeigeMinispielMenue(){
+  if(!starter.spiel) return; const netz = mgLauf?.runde;
+  try{ document.exitPointerLock?.(); }catch(e){}
+  $('minispielMenueText').textContent = !netz ? 'Das Spiel ist angehalten.' : partyInfo.isHost ? 'Das Spiel läuft für alle weiter. Wenn du es beendest, ist es für alle vorbei.' : 'Das Spiel läuft weiter. Wenn du gehst, übernimmt ein Bot deine Figur.';
+  showPanel('panelMinispielMenue'); starter.pausiere(true); }
 // In der Pause bekommen die Spiele keine Tasten, und Klicks ins Menü sind keine Klicks ins Spiel
 addEventListener('keydown', e=>{ if(starter.pause && e.key!=='Escape') e.stopImmediatePropagation(); }, true);
 ['mousedown','mousemove','mouseup','wheel','contextmenu'].forEach(ev=>$('panelMinispielMenue').addEventListener(ev, e=>e.stopPropagation()));
@@ -540,8 +589,8 @@ function zeigeMinispiele(){
     const t = document.createElement('span'); t.textContent = m.text;
     b.append(img, n, t); b.addEventListener('click', ()=>spieleMinispiel(m.id)); grid.append(b);
   });
-  const andere = members.filter(m=>!m.bot && !m.isMe).length, allein = members.length<2;
-  $('minispielHinweis').textContent = andere ? 'Noch nicht online: Du spielst nur auf deinem Gerät, deine Freunde werden dabei von Bots gesteuert.'
+  const andere = mitFreunden(), allein = members.length<2;
+  $('minispielHinweis').textContent = andere ? (partyInfo.isHost ? 'Alle aus deiner Party spielen online zusammen. Du wählst aus.' : 'Der Host wählt das Minispiel aus. Es startet dann bei dir von selbst.')
     : allein ? 'Du bist allein in der Party, deshalb spielen drei Bots mit.' : 'Es spielen alle aus deiner Party mit.';
   showPanel('panelMinispiele');
   grid.scrollTop = 0; blendeMinispiele();

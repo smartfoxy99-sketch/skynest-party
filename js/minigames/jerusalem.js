@@ -25,6 +25,7 @@ import { buildCity } from '../city.js';
 import { createCharacter } from '../characters.js';
 import { showIntro, showPodium, isPodiumActive, pickAwards, getFx, announce } from './common.js';
 import { neu, leise, spielZeit, zeitlupe, zeitlupeAus, nxRoot, geisterLeiste, createEmotes, istTouch } from './neu.js';
+import { lage, hier, hier0, anzeige } from './netzlage.js';
 import { createZoom, hinterKopf } from './kamera.js';
 // Ansagen laufen über announce() aus common.js: nur hinterlegte Aufnahmen (registerVoice), sonst stumm.
 // Jan liefert dafür die Game-Master-Stimme (dieselbe wie die Spielansage im Hauptspiel).
@@ -977,7 +978,7 @@ export class MusicalSeats {
       this.scene.add(body);
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 40), new THREE.MeshBasicMaterial({ color:new THREE.Color(m.color).multiplyScalar(2.2), transparent:true, opacity:0.85, depthWrite:false }));
       ring.rotation.x = -Math.PI/2; this.scene.add(ring);
-      const tag = document.createElement('div'); tag.className = 'mg-tag' + (m.human!=null ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
+      const tag = document.createElement('div'); tag.className = 'mg-tag' + (hier({ m }) ? ' you' : ''); tag.style.setProperty('--c', m.color); tag.textContent = m.name; this.hud.tags.append(tag);
       const chip = document.createElement('div'); chip.className = 'mg-chip'; chip.style.setProperty('--c', m.color);
       const dot = document.createElement('i'); const nm = document.createElement('span'); nm.textContent = m.name; chip.append(dot, nm); this.hud.chips.append(chip);
       const p = {
@@ -999,13 +1000,13 @@ export class MusicalSeats {
     this._arrangeSeats(true);
     // Hilfe beim Hinsetzen: Ring um den nächsten freien Platz + Tasten-Symbol, sobald man nah genug ist
     const touchUI = matchMedia('(pointer:coarse)').matches;
-    for(const p of this.players) if(p.m.human!=null){
+    anzeige(()=>{ for(const p of this.players) if(hier(p)){
       const ring = new THREE.Mesh(new THREE.RingGeometry(SIT_RANGE-0.1, SIT_RANGE, 64), new THREE.MeshBasicMaterial({ color:new THREE.Color(p.m.color).multiplyScalar(2), transparent:true, opacity:0, depthWrite:false }));
       ring.rotation.x = -Math.PI/2; ring.position.y = 0.05; ring.visible = false; this.scene.add(ring);
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:keyTex(touchUI ? '🪑 SITZEN' : p.m.human===1 ? 'ENTER' : '␣ LEERTASTE'), depthTest:false, transparent:true }));
       sp.scale.set(1.9, 0.71, 1); sp.renderOrder = 10; sp.visible = false; this.scene.add(sp);
       p.hint = { ring, sp };
-    }
+    } });
     this.players.forEach((p,i)=>setTimeout(()=>{ if(!this.active) return; this._beam(p.pos, p.m.color); p.c.show(); }, 250 + i*180));
     // Statistik für die Auszeichnungen
     for(const p of this.players){
@@ -1032,7 +1033,7 @@ export class MusicalSeats {
     }).then(()=>{ if(this.active && this.phase==='intro') this._startRound(); });
     addEventListener('keydown', this._onKey); addEventListener('keyup', this._onKey);
     this.zoom.an();
-    { const me = this.players.find(q=>q.m.human===0); this.camYaw = me ? Math.atan2(-me.pos.x, -me.pos.z) : 0; this.camPitch = 0.45; }
+    { const me = this.players.find(hier0); this.camYaw = me ? Math.atan2(-me.pos.x, -me.pos.z) : 0; this.camPitch = 0.45; }
     addEventListener('mousedown', this._onMouse); addEventListener('mousemove', this._onMouse);
     this._status(`${this.players.length} Spieler · ${nSeats} Plätze`);
     this.music.chill();
@@ -1155,7 +1156,7 @@ export class MusicalSeats {
     const fx = this.phase==='music' ? this.rfx : null;
     let mul = 1, convK = 6;
     if(fx==='techno') mul = 1.45;
-    else if(fx==='hiphop'){ mul = 0.85 + 0.95*Math.exp(-(B.pos%1)*5); convK = 16; }   // Schub auf jedem Schlag
+    else if(fx==='hiphop'){ mul = 0.85 + 0.95*Math.exp(-((lage.runde ? this.phaseT*this.music.song.bpm/60 : B.pos)%1)*5); convK = 16; }   // Schub auf jedem Schlag
     else if(fx==='klassik') mul = this.music.tempo;
     B.spin += ((fx==='disco' ? 2.8 : 1) - B.spin)*Math.min(1, dt*3);
     const lightsFx = getFx().lights;
@@ -1306,7 +1307,7 @@ export class MusicalSeats {
     losers.forEach(p=>this._eliminate(p, 'kein Platz'));
     losers.forEach(p=>this.emotes?.menge(0, p, 0.15));
     // Goldener Platz: Belohnung fürs nächste Mal
-    for(const p of this.players){ p.turbo = false; if(p.alive && p.seat?.gold){ p.turbo = true; this._sparkle(p.pos, '#ffd23f', 16, 0.9); if(p.m.human!=null) this.sfx.tone(1046, 0.4, { type:'triangle', vol:0.14, slide:1.5 }); } }
+    for(const p of this.players){ p.turbo = false; if(p.alive && p.seat?.gold){ p.turbo = true; this._sparkle(p.pos, '#ffd23f', 16, 0.9); if(hier(p)) this.sfx.tone(1046, 0.4, { type:'triangle', vol:0.14, slide:1.5 }); } }
     const knapp = neu('J4') && losers.length===1 && this._knapp?.p===losers[0] && this._knapp.t<0.9 ? `Nur ${this._knapp.t.toFixed(2).replace('.',',')} s zu spät!` : null;
     this._knapp = null;
     const alive = this._alive();
@@ -1379,7 +1380,7 @@ export class MusicalSeats {
     if(this._stoerer && (this._stoerer.t -= dt)<=0){ const p = this._stoerer.p; this._stoerer = null; if(m){ this._banner('📻 Reingelegt!', `Fehlalarm von ${p.m.name}`, 1000); this.emotes?.zeige(p, 0); } }
     const raus = this.players.filter(p=>!p.alive);
     if(m && this._djBot && this.phaseT>=this._djBot.t){ const p = this._djBot.p; this._djBot = null; if(!p.alive) this._stoere(p); }
-    const ich = raus.find(p=>p.m.human===0) || raus.find(p=>p.m.human===1);
+    const ich = raus.find(hier0) || raus.find(hier);
     if(neu('J1') && ich && this.phase!=='end' && ich.outT>1.4){
       if(istTouch() && !this._djKnopf){ this._djKnopf = true; this.leiste.knoepfe([['📻 Fehlalarm', ()=>this._stoere(ich)]]); }
       this.leiste.zeige('📻 Stör-DJ', ich.dj ? 'Benutzt. Nächste Runde wieder!' : m ? (istTouch() ? 'Jetzt die anderen reinlegen!' : `${ich.m.human===1 ? 'Enter' : 'Leertaste'}: Fehlalarm auslösen (1× pro Runde)`) : 'Warte auf die Musik …');
@@ -1413,7 +1414,7 @@ export class MusicalSeats {
     o.knock.set(dx*REMPEL_KRAFT, 0, dz*REMPEL_KRAFT); p.knock.set(dx*3, 0, dz*3);
     o.stunT = Math.max(o.stunT, REMPEL_STOLPERN); o.vel.set(0,0,0); o.schutz = REMPEL_SCHUTZ; o.ai.t = 0; p.face = Math.atan2(dx, dz); p.st.rempel++;
     this.sfx.bump(); this._sparkle(o.pos, '#ffd23f', 14, 0.8);
-    if(o.m.human===0) this._banner(`${p.m.name} rempelt dich!`, null, 700);
+    if(hier0(o)) this._banner(`${p.m.name} rempelt dich!`, null, 700);
     if(this.phase==='music') this.emotes?.bot(p, 0, 0.35, 0.2);
   }
 
@@ -1434,7 +1435,7 @@ export class MusicalSeats {
       if(!fr){ this._zap(p, null); return; }                    // Schwer/Profi: sofort raus
       // Einfach/Normal: kurz eingefroren (das Laufband schiebt einen trotzdem weiter)
       p.st.early++; p.stunT = fr; this.sfx.zap(); this._sparkle(p.pos, '#6fe8ff', 14, 0.7);
-      if(!p.bot) this._flash('#6fe8ff');
+      if(hier(p)) this._flash('#6fe8ff');
       this._banner('⚡ Zu früh!', `${p.m.name} ist ${this._penaltyText()} eingefroren`, 1200);
       return;
     }
@@ -1443,7 +1444,7 @@ export class MusicalSeats {
     let best = null, bd = SIT_RANGE;
     for(const s of this._liveSeats()){ if(s.owner) continue; const d = p.pos.distanceTo(s.pos); if(d<bd){ bd = d; best = s; } }
     if(!best){
-      if(!p.bot){ this._banner('Zu weit weg!', 'Lauf direkt an einen freien Platz', 900); this._sparkle(p.pos, '#ffffff', 3, 0.4); this.sfx.bump(); }
+      if(hier(p)){ this._banner('Zu weit weg!', 'Lauf direkt an einen freien Platz', 900); this._sparkle(p.pos, '#ffffff', 3, 0.4); this.sfx.bump(); }
       return;
     }
     best.owner = p; p.seat = best; p.state = 'sitdown'; p.sitT = 0; p.from.copy(p.pos); p.ai.seek = null;
@@ -1608,7 +1609,7 @@ export class MusicalSeats {
         p.moving = sp > 0.5; p.runSpeed = 0.5 + sp/WALK*0.7;
         if(Math.hypot(p.vel.x,p.vel.z) > 0.4) p.face = Math.atan2(p.vel.x, p.vel.z);
         else if(this.conv>0.3) p.face = Math.atan2(tx, tz);
-        if(this._ego===p) p.face = this.camYaw;   // Ego: Rempeln geht dahin, wo man hinschaut
+        if(lage.runde ? p.m.ein.ego && !p.bot : this._ego===p) p.face = lage.runde ? p.m.ein.yaw : this.camYaw;   // Ego: Rempeln geht dahin, wo man hinschaut
       } else if(p.state==='return'){
         // vom Pod aufstehen und raus aufs Laufband
         const to = this._w.set(Math.cos(p.a)*(rIn+0.8), 0, Math.sin(p.a)*(rIn+0.8));

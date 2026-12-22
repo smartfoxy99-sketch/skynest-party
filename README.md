@@ -60,7 +60,8 @@ Alle elf laufen im Hauptspiel: Hot Potato (`kartoffel`), Reise nach Jerusalem (`
 - Zum Ausprobieren: Tab „Minispiele“ in der Lobby oder Knopf „Minispiele“ auf dem Spielbrett. Pause oben links oder Esc.
 - Im Hauptspiel gibt es vor einem Minispiel keine Auswahl mehr: Skin, Spieler und Schwierigkeit kommen aus Lobby und Spielregeln. Die Auswahl (Skin, Spieleranzahl …) steht nur auf den Testseiten.
 - Allein in der Party spielen drei Bots mit.
-- **Noch nicht online:** Ein Minispiel läuft nur auf dem Gerät, das es startet. Andere Menschen in der Party übernimmt dort ein Bot.
+- **Online mit Freunden:** Sind Freunde in der Party, startet der Host das Minispiel, und es öffnet sich bei allen. Jeder drückt auf seinem Gerät „Bereit“ und steuert seine eigene Figur. „Nochmal“ und „Minispiel beenden“ vom Host gelten für alle. Geht jemand (oder reißt die Verbindung ab), übernimmt ein Bot die Figur.
+- Nach einer neuen Fassung müssen alle die Seite neu laden, sonst passen die Geräte nicht zusammen.
 
 ### Einem Feld zuweisen
 In `js/main.js` gibt es dafür eine Funktion:
@@ -79,3 +80,13 @@ Die Münzen auf dem Podest sind nur Anzeige. Gutschreiben muss sie später der A
 4. Sind die Figuren schwarz: Kulisse unter `ausblenden` eintragen (siehe Bike Cut).
 
 Wird ein Minispiel überarbeitet, reicht es, seine Datei zu ersetzen (Punkt 2 beachten). Die Testseiten (`minispiel.html`, `reise.html`, `bruecke.html`, `rotlicht.html`, `bikeline.html`, `huetchen.html`, `buzzer.html`, `eisscholle.html`, `lavarun.html`, `treppenlauf.html`, `sniperrun.html`) starten ein Spiel einzeln.
+
+### Minispiele online: so funktioniert es
+
+Alle Geräte rechnen dasselbe Spiel im Gleichschritt (60 Takte pro Sekunde). Der Host verschickt zu jedem Takt nur die Eingaben aller Spieler. Dafür zuständig sind `netz.js` (Ablauf), `netz-spiele.js` (was in welchem Spiel Anzeige, Eingabe und Aktion ist), `netzlage.js` (`hier(p)`, `anzeige(…)`) und `mathe.js` (sin, exp … in jedem Browser gleich).
+
+Wer ein Minispiel ändert oder neu einträgt, muss auf Folgendes achten:
+
+- In der Spiellogik nie die eigene Kamera, Fenstergröße, echte Uhr oder gespeicherte Einstellungen benutzen, und nie `Math.random` in `sort((a,b)=>…)` (dafür gibt es `gemischt` und `nachWert` in `neu.js`).
+- Was nur der eigene Spieler sehen oder hören soll, mit `hier(p)` prüfen, nicht mit `p.m.human`. Nur gezeichnete Extras in `anzeige(()=>…)` packen.
+- Danach `NETZ_FASSUNG` in `netz.js` um eins erhöhen und `tests/gleichschritt.html` über einen lokalen Server öffnen. Jede Zeile muss `"ok":true` zeigen.
